@@ -82,7 +82,10 @@ scans, more for higher-resolution sources; metadata/GPS stripped) are committed.
 - Routing is hash-based: `#` (cover), `#all` (grid of everything), `#album/<tag>`, `#album/<tag>/<file>`, `#photo/<file>` (old `#photo/<album>/<file>` links still work).
 - Landing page (`#`) = one cover photo where the grid would be: a random photo tagged `cover` (a hidden tag: never
   in the sidebar, the viewer's album list or the cover caption; `#album/cover` falls back to "all"), or a random
-  landscape (w/h >= 1.2) when nothing is tagged `cover`. New on each load,
+  landscape (w/h >= 1.2) when nothing is tagged `cover`. Phones (<=860px) pick a vertical photo instead (h/w >= 1.2), so it
+  fills the tall screen rather than a landscape shrinking to a strip: one tagged `phone-cover` (title "phone cover", hidden
+  like `cover`; landscape ones with that tag are skipped), else a vertical `cover`, else any vertical photo, else the desktop
+  pick (`pickPhoneCover`). Crossing 860px on the cover picks again for the new size. New on each load,
   sized so photo + caption fit in the window, centred in the column. On desktop the photo itself isn't a link (Nov 2026: a click went photo -> album -> viewer
   by accident; the album links underneath do that job). `homeAlbum` = its most specific album (the tag with the fewest
   photos, so a place beats b/w or color), used by the phone tap below. Underneath: its album links and date taken, in the viewer bar's type.

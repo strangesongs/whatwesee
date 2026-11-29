@@ -22,7 +22,7 @@ In the same window you can:
 - **delete** a photo from the studio and the site for good.
 
 Good to know about the app:
-- The first time, macOS may ask whether whatwesee studio can use files in your Desktop folder: choose **Allow**. If it says the app "can't be opened", right-click it, choose **Open**, then **Open** again (only needed once).
+- The first time, macOS may ask whether whatwesee studio can use files in this folder: choose **Allow**. If it says the app "can't be opened", right-click it, choose **Open**, then **Open** again (only needed once).
 - It needs Node.js installed (it is, on this Mac). The first launch on a new Mac sets itself up.
 - Closing the window is enough; the background part quits by itself 20 minutes later. After an update to the uploader, just open the app again; it restarts itself with the new version.
 - Keep the app inside this folder; that's how it finds the photos. If something goes wrong, details are in `~/Library/Logs/whatwesee-studio.log`.

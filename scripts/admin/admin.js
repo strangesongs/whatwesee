@@ -9,6 +9,8 @@
     const UNTAGGED = '\u0000untagged';
     const HIDDEN = '\u0000hidden';
     const COVER_TAG = 'cover'; // landing-page picks; the site never shows it as an album
+    const PHONE_COVER_TAG = 'phone-cover'; // the landing page's picks on phones (vertical photos only); not an album either
+    const HIDDEN_TAGS = [COVER_TAG, PHONE_COVER_TAG];
     const pickers = new Set(); // redraws of the tag buttons, run when the album list changes
 
     let lib = { albums: [], photos: [] };
@@ -120,17 +122,17 @@
 
         let pickEl = null;
         const has = (slug) => tags.some((t) => keyOf(t) === slug);
-        const toggle = (slug) => {
+        const toggle = (slug, text = slug) => {
             const i = tags.findIndex((t) => keyOf(t) === slug);
             if (i >= 0) tags.splice(i, 1);
-            else tags.push(slug);
+            else tags.push(text);
             render();
             onChange?.([...tags]);
         };
         const pickButton = (slug, title) => {
             const b = el('button', { type: 'button', className: 'pick', textContent: title });
             b.setAttribute('aria-pressed', String(has(slug)));
-            b.addEventListener('click', () => toggle(slug));
+            b.addEventListener('click', () => toggle(slug, title));
             return b;
         };
         const renderPicker = () => {
@@ -138,9 +140,13 @@
             const cover = pickButton(COVER_TAG, 'cover');
             cover.classList.add('is-cover');
             cover.title = 'a landing-page photo: the site picks one of these at random. never shown as an album';
+            const phoneCover = pickButton(PHONE_COVER_TAG, 'phone cover');
+            phoneCover.classList.add('is-cover');
+            phoneCover.title = 'a landing-page photo for phones: vertical photos only (landscape ones are skipped). never shown as an album';
             pickEl.replaceChildren(
-                ...lib.albums.filter((a) => a.slug !== COVER_TAG).map((a) => pickButton(a.slug, a.title)),
+                ...lib.albums.filter((a) => !HIDDEN_TAGS.includes(a.slug)).map((a) => pickButton(a.slug, a.title)),
                 cover,
+                phoneCover,
             );
         };
 
@@ -249,7 +255,7 @@
         ol.replaceChildren(...lib.albums.map((a, i) => {
             const name = el('input', { type: 'text', value: a.title, spellcheck: false });
             name.setAttribute('aria-label', `name of album ${a.title}`);
-            if (a.slug === COVER_TAG) {
+            if (HIDDEN_TAGS.includes(a.slug)) {
                 // renaming it would stop it being the landing page's tag
                 name.readOnly = true;
                 name.title = 'landing-page photos: never shown as an album on the site';

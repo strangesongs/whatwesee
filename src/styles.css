@@ -675,8 +675,10 @@ html.pv-open body {
         flex: none;
     }
 
+    /* phones get a vertical cover (app.js): full column width, unless the screen is too short
+       for photo + caption (turned sideways), then as wide as fits under the ~60px header */
     .cover {
-        width: 100%;
+        width: min(100%, calc((100svh - 130px) * var(--ar, 0.75)));
     }
 
     .cover-link {

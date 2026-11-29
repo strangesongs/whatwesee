@@ -36,6 +36,10 @@
     if (copyrightEl) copyrightEl.textContent = `© ${new Date().getFullYear()} j cretella`;
     const SWIPE = 40;
     const COVER_TAG = 'cover'; // photos tagged "cover" are the landing page's picks; never shown as an album
+    // photos tagged "phone cover" are the picks on phones instead (vertical ones only, so they fill a
+    // tall screen rather than a landscape cover shrinking to a strip); also never shown as an album
+    const PHONE_COVER_TAG = 'phone-cover';
+    const HIDDEN_TAGS = [COVER_TAG, PHONE_COVER_TAG];
     const COVER = Symbol('cover'); // renderedView while the landing page's cover photo is showing
     const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
@@ -52,6 +56,7 @@
     let touchX = null;
     let touchY = null;
     let cover = null;
+    let coverIsPhone = false; // which size the current cover was picked for
     let pvIdx = -1;
     let pvList = null;
     let pvWidth = 0;
@@ -199,12 +204,32 @@
     /* Landing page: one landscape photo, scaled up where the grid would be.
        A new one is picked on every page load. Clicking it opens its album. */
 
-    // photos tagged "cover", else any landscape, else anything
-    function pickCover() {
+    const random = (pool) => pool[Math.floor(Math.random() * pool.length)];
+    const isTall = (p) => p.h / p.w >= 1.2;
+
+    // desktop: photos tagged "cover", else any landscape, else anything
+    function pickDesktopCover() {
         const chosen = photos.filter((p) => p.tags.includes(COVER_TAG));
         const wide = photos.filter((p) => p.w / p.h >= 1.2);
-        const pool = chosen.length ? chosen : wide.length ? wide : photos;
-        return pool[Math.floor(Math.random() * pool.length)];
+        return random(chosen.length ? chosen : wide.length ? wide : photos);
+    }
+
+    // phones: vertical photos tagged "phone cover", else vertical ones tagged "cover",
+    // else any vertical photo, else the desktop pick
+    function pickPhoneCover() {
+        const tall = photos.filter(isTall);
+        const pools = [
+            tall.filter((p) => p.tags.includes(PHONE_COVER_TAG)),
+            tall.filter((p) => p.tags.includes(COVER_TAG)),
+            tall,
+        ];
+        const pool = pools.find((x) => x.length);
+        return pool ? random(pool) : pickDesktopCover();
+    }
+
+    function pickCover() {
+        coverIsPhone = phone.matches;
+        return coverIsPhone ? pickPhoneCover() : pickDesktopCover();
     }
 
     // the photo's most specific album (fewest photos), so a place beats "b/w" or "color"
@@ -295,7 +320,7 @@
             list = photos;
             return;
         }
-        if (!cover) cover = pickCover();
+        if (!cover || coverIsPhone !== phone.matches) cover = pickCover();
         view = '';
         renderedView = COVER;
         list = photos;
@@ -519,7 +544,7 @@
             .filter((p) => p && p.file && p.w && p.h)
             .map((p) => ({ ...p, tags: Array.isArray(p.tags) ? p.tags : [] }));
         albums = (Array.isArray(data.albums) ? data.albums : [])
-            .filter((a) => a && a.slug && a.slug !== COVER_TAG && inAlbum(a.slug).length);
+            .filter((a) => a && a.slug && !HIDDEN_TAGS.includes(a.slug) && inAlbum(a.slug).length);
 
         if (!photos.length) {
             statusEl.textContent = 'no photos yet.';
@@ -531,7 +556,9 @@
         // crossing the phone/desktop size: lay the page out again for the new size
         phone.addEventListener('change', () => {
             closeBox();
-            if (renderedView !== COVER) renderedView = null;
+            // the cover too, unless a photo opened from it is showing (phones and desktop pick
+            // from different photos, so showCover picks again for the new size)
+            if (renderedView !== COVER || !location.hash.slice(1)) renderedView = null;
             route();
         });
     }
