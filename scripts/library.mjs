@@ -138,7 +138,8 @@ export async function makeWebCopies(input, name, { hidden = false } = {}) {
 
 // A file name not used yet: sunset.jpg, sunset-2.jpg, ...
 export async function uniqueName(lib, base) {
-    const stem = slugify(base) || 'photo';
+    // the film lab names scans <name><roll>-<frame>: always use the same name
+    const stem = slugify(base).replace(/^[a-z]+(?=\d{3,}(-r\d+)?-\d+(-\d+[a-z]?)?$)/, 'jcretella') || 'photo';
     const taken = new Set(lib.photos.map((p) => p.file));
     for (let n = 1; ; n++) {
         const name = n === 1 ? `${stem}.jpg` : `${stem}-${n}.jpg`;

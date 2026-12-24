@@ -333,7 +333,10 @@ function route() {
     toggleMenu(false);
 
     const file = kind === 'photo' ? rest.at(-1) : rest[1];
-    const photo = photos.find((p) => p.file === file);
+    // some photos were renamed: links with the old name still match on the rest of it
+    const number = (name = '') => name.replace(/^[a-z]+/, '');
+    const photo = photos.find((p) => p.file === file)
+        || photos.find((p) => /^\d/.test(number(file)) && number(p.file) === number(file));
     if (photo && kind === 'album') {
         const slug = albumsOf(photo).some((a) => a.slug === rest[0]) ? rest[0] : '';
         if (slug && page === 'cover' && phone.matches) {
