@@ -15,7 +15,7 @@
     --placeholder: #d9d9d9;
     --side: 312px;
     --gap: 6px;
-    --row: 340px; /* target row height of the photo grid (bigger on large screens, below) */
+    --row: min(340px, 26.6vw); /* target row height of the photo grid (bigger on large screens, below) */
     --font: "Archivo", system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
 }
 
