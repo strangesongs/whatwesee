@@ -15,6 +15,7 @@ one dependency (sharp), one way to add photos (the studio). Update README.md whe
 - Publish commits the whole folder, so don't leave unfinished work in it.
 - Wide-colour photos are saved as Display P3, everything else as sRGB. HEIC goes through macOS `sips`, so it only works on a Mac.
 - The phone breakpoint (860px) is in both `src/styles.css` and `src/app.js`; keep them the same.
+- Phones open photos in `src/phone-viewer.js`; everything else, including the desktop viewer, is in `src/app.js`.
 - Paths in `src/` are relative, except in `404.html`, which is served at any depth.
 - Links are hash-based: `#`, `#all`, `#about`, `#album/<tag>`, `#album/<tag>/<file>`, `#photo/<file>`. Keep old ones working.
 

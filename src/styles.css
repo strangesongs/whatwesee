@@ -23,6 +23,10 @@
     box-sizing: border-box;
 }
 
+[hidden] {
+    display: none !important;
+}
+
 body {
     margin: 0;
     background: var(--paper);
@@ -82,11 +86,6 @@ main {
     margin-bottom: 4px;
 }
 
-.menu a[hidden],
-.album-nav[hidden] {
-    display: none;
-}
-
 /* two columns: places, then everything else (PLACES in app.js) */
 .album-nav {
     display: grid;
@@ -131,10 +130,6 @@ main {
     font-size: 20px;
 }
 
-.about[hidden] {
-    display: none;
-}
-
 .about img {
     flex: 1 1 320px;
     min-width: 0;
@@ -160,10 +155,6 @@ main {
 .status {
     margin: 0 0 1rem;
     color: var(--muted);
-}
-
-.status[hidden] {
-    display: none;
 }
 
 /* Photo grid: rows that keep every photo's real proportions.
@@ -201,10 +192,6 @@ main {
     margin: 0 0 10px;
 }
 
-.album-note[hidden] {
-    display: none;
-}
-
 .album-note p {
     margin: 0;
 }
@@ -223,10 +210,6 @@ main {
 .cover {
     margin: 0;
     width: min(100%, calc((100vh - 80px) * var(--ar, 1.5)));
-}
-
-.cover[hidden] {
-    display: none;
 }
 
 .cover-link {
@@ -275,10 +258,6 @@ main {
     white-space: nowrap;
 }
 
-.gallery[hidden] {
-    display: none;
-}
-
 /* Viewer */
 .no-scroll {
     overflow: hidden;
@@ -292,10 +271,6 @@ main {
     flex-direction: column;
     padding: 14px 24px 24px;
     background: var(--paper);
-}
-
-.lightbox[hidden] {
-    display: none;
 }
 
 .lb-bar {
@@ -349,10 +324,6 @@ main {
     gap: 0 18px;
 }
 
-.lb-tags[hidden] {
-    display: none;
-}
-
 .lb-tags a {
     color: var(--muted);
     transition: color 120ms ease;
@@ -378,6 +349,7 @@ main {
     min-width: 0;
     min-height: 0;
     object-fit: contain;
+    cursor: zoom-in;
     transition: opacity 120ms ease;
 }
 
@@ -390,10 +362,6 @@ main {
    Phones use the phone viewer (.pv) below instead. */
 .lightbox:focus {
     outline: none;
-}
-
-.lb-img {
-    cursor: zoom-in;
 }
 
 .lightbox.is-immersive {
@@ -418,10 +386,6 @@ main {
     z-index: 30;
     background: #000;
     color: #fff;
-}
-
-.pv[hidden] {
-    display: none;
 }
 
 .pv:focus {
@@ -512,10 +476,6 @@ html.pv-open body {
     background: linear-gradient(transparent, rgba(0, 0, 0, 0.5));
 }
 
-.pv-tags[hidden] {
-    display: none;
-}
-
 .pv-tags a,
 .pv-tags [aria-current] {
     display: inline-block;
@@ -599,7 +559,7 @@ html.pv-open body {
     }
 
     .nav-toggle,
-    .menu a:not([hidden]) {
+    .menu a {
         display: flex;
         align-items: center;
         min-height: 40px;

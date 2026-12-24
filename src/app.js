@@ -1,855 +1,394 @@
-(() => {
-    'use strict';
+// The site: album list, photo grid, landing page, about page and desktop photo viewer.
+// Phones open photos in phone-viewer.js instead.
+//
+// photos.json (written by the studio) looks like this:
+//   { albums: [{ slug, title, note?, order? }], photos: [{ file, w, h, tags: [slug], date? }] }
+// Each tag is an album, and a photo can be in several.
 
-    const $ = (id) => document.getElementById(id);
-    const navEl = $('album-nav');
-    const galleryEl = $('gallery');
-    const noteEl = $('album-note');
-    const coverEl = $('cover');
-    const statusEl = $('status');
-    const lb = $('lightbox');
-    const lbImg = $('lb-img');
-    const lbCount = $('lb-count');
-    const lbTags = $('lb-tags');
-    const lbClose = $('lb-close');
-    const lbPrev = $('lb-prev');
-    const lbNext = $('lb-next');
-    const layoutEl = document.querySelector('.layout');
-    const navToggle = $('nav-toggle');
-    const aboutEl = $('about');
-    const aboutLink = $('about-link');
-    // phones get their own viewer (pv): full screen on black, swipe between photos, tap to hide the
-    // controls, fills the screen when the phone is turned. Desktop keeps the lightbox above.
-    const pv = $('pv');
-    const pvTrack = $('pv-track');
-    const pvClose = $('pv-close');
-    const pvCount = $('pv-count');
-    const pvTags = $('pv-tags');
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    const PAPER = themeMeta ? themeMeta.content : '#e8e8e8';
-    const phone = window.matchMedia('(max-width: 860px)');
+import { createPhoneViewer } from './phone-viewer.js';
 
-    const SITE = 'what we see is what we are — j cretella';
+/* Settings */
 
-    // the copyright line under the contact details keeps the current year
-    const copyrightEl = $('copyright');
-    if (copyrightEl) copyrightEl.textContent = `© ${new Date().getFullYear()} j cretella`;
-    const SWIPE = 40;
-    const COVER_TAG = 'cover'; // photos tagged "cover" are the landing page's picks; never shown as an album
-    // photos tagged "phone cover" are the picks on phones instead (vertical ones only, so they fill a
-    // tall screen rather than a landscape cover shrinking to a strip); also never shown as an album
-    const PHONE_COVER_TAG = 'phone-cover';
-    const HIDDEN_TAGS = [COVER_TAG, PHONE_COVER_TAG];
-    const COVER = Symbol('cover'); // renderedView while the landing page's cover photo is showing
-    const ABOUT = Symbol('about'); // renderedView while the about page is showing
-    // the album list has two columns: these albums (by slug) in the first, every other album in the
-    // second, with the years last. Add a new place here to put it with the other places.
-    const PLACES = ['japan', 'los-angeles', 'san-francisco', 'nyc', 'new-mexico', 'joshua-tree'];
-    const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const SITE = 'what we see is what we are — j cretella';
 
-    // photos.json: { albums: [{ slug, title, note? }], photos: [{ file, w, h, tags: [slug], date? }] }
-    // Each tag is an album; a photo can be in several. '' is the "all" view (#all).
-    // The landing page (#) shows one cover photo instead, picked at random on each load.
-    let albums = [];
-    let photos = [];
-    let view = '';
-    let renderedView = null;
-    let list = [];
-    let idx = -1;
-    let opener = null;
-    let touchX = null;
-    let touchY = null;
-    let cover = null;
-    let coverIsPhone = false; // which size the current cover was picked for
-    let pvIdx = -1;
-    let pvList = null;
-    let pvWidth = 0;
+// The album list has two columns: these albums (by slug) in the first, every other album in the
+// second, with the years last. Add a new place here to put it with the other places.
+const PLACES = ['japan', 'los-angeles', 'san-francisco', 'nyc', 'new-mexico', 'joshua-tree'];
 
-    const fullSrc = (p) => `photos/${p.file}`;
-    const thumbSrc = (p) => `photos/thumbs/${p.file}`;
-    const albumHash = (slug) => (slug ? `#album/${slug}` : '#all');
-    const photoHash = (p) => (view ? `#album/${view}/${p.file}` : `#photo/${p.file}`);
-    // an album's own order (set on the upload page); photos not placed yet come first
-    function inAlbum(slug) {
-        const album = albums.find((a) => a.slug === slug);
-        const tagged = photos.filter((p) => p.tags.includes(slug));
-        if (!album || !Array.isArray(album.order)) return tagged;
-        const rank = new Map(album.order.map((f, i) => [f, i]));
-        return [...tagged.filter((p) => !rank.has(p.file)),
-            ...tagged.filter((p) => rank.has(p.file)).sort((a, b) => rank.get(a.file) - rank.get(b.file))];
+// Photos with these tags are the landing page's picks. They're never shown as albums.
+const COVER_TAG = 'cover';
+const PHONE_COVER_TAG = 'phone-cover'; // for phones; vertical photos only
+
+const phone = window.matchMedia('(max-width: 860px)'); // same width as in styles.css
+
+/* What's showing now */
+
+let albums = [];
+let photos = [];
+let page = null; // 'grid', 'cover' or 'about'
+let view = ''; // the album's slug; '' is every photo ("all")
+let list = []; // the photos the viewer steps through
+let cover = null; // the landing page's photo, picked once per visit
+let coverIsPhone = false; // which size it was picked for
+
+/* Helpers */
+
+const $ = (id) => document.getElementById(id);
+
+// el('a', { href: '#all' }, 'all') -> <a href="#all">all</a>
+function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+}
+
+const random = (pool) => pool[Math.floor(Math.random() * pool.length)];
+const albumHash = (slug) => (slug ? `#album/${slug}` : '#all');
+const photoHash = (p) => (view ? `#album/${view}/${p.file}` : `#photo/${p.file}`);
+const albumsOf = (p) => albums.filter((a) => p.tags.includes(a.slug));
+
+// An album's photos in its own order (set in the studio). Photos not placed yet come first.
+function inAlbum(slug) {
+    const order = albums.find((a) => a.slug === slug)?.order || [];
+    // indexOf gives -1 for a photo that isn't placed, which sorts it to the front
+    return photos.filter((p) => p.tags.includes(slug))
+        .sort((a, b) => order.indexOf(a.file) - order.indexOf(b.file));
+}
+
+function formatDate(date = '') {
+    const [year, month, day] = date.slice(0, 10).split('-').map(Number);
+    const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    return day ? `${day} ${months[month - 1]} ${year}` : '';
+}
+
+// Links to the albums a photo is in. The one you're looking at is plain text.
+const albumLinks = (p) => albumsOf(p).map((a) => (a.slug === view
+    ? el('span', { ariaCurrent: 'page' }, a.title)
+    : el('a', { href: albumHash(a.slug) }, a.title)));
+
+/* Album list */
+
+function renderNav() {
+    const isYear = (a) => /^\d{4}$/.test(a.slug);
+    const places = PLACES.map((slug) => albums.find((a) => a.slug === slug)).filter(Boolean);
+    const others = albums.filter((a) => !places.includes(a));
+    const years = others.filter(isYear).sort((a, b) => b.slug.localeCompare(a.slug));
+    const columns = [
+        [{ slug: '', title: 'all' }, ...places],
+        [...others.filter((a) => !isYear(a)), ...years],
+    ];
+    const current = page === 'grid' ? view : null;
+
+    $('album-nav').hidden = !albums.length;
+    $('album-nav').replaceChildren(...columns.map((column) => el('ul', {}, ...column.map((a) =>
+        el('li', {}, el('a', { href: albumHash(a.slug), ariaCurrent: a.slug === current ? 'page' : null }, a.title))))));
+
+    // phones: the button that opens the list is named after the album you're in
+    const title = albums.find((a) => a.slug === current)?.title || 'all';
+    const button = $('nav-toggle');
+    button.textContent = current === null ? 'albums' : title;
+    button.ariaLabel = current === null ? 'albums' : `albums, showing ${title}`;
+    button.classList.toggle('is-current', current !== null);
+    $('about-link').ariaCurrent = page === 'about' ? 'page' : null;
+}
+
+/* Pages */
+
+function showPage(name, title) {
+    page = name;
+    document.title = title ? `${title} — ${SITE}` : SITE;
+    $('gallery').hidden = name !== 'grid';
+    $('gallery').replaceChildren(); // showGrid fills it
+    $('cover').hidden = name !== 'cover';
+    $('about').hidden = name !== 'about';
+    renderNav();
+    renderNote(name === 'grid' ? albums.find((a) => a.slug === view)?.note : '');
+    window.scrollTo(0, 0);
+}
+
+function showGrid(slug) {
+    const album = albums.find((a) => a.slug === slug);
+    const next = album ? slug : '';
+    if (page === 'grid' && view === next) return; // already there: keep the scroll position
+    view = next;
+    list = album ? inAlbum(slug) : photos;
+    showPage('grid', album?.title);
+    renderGrid();
+}
+
+function showCover() {
+    view = '';
+    list = photos;
+    if (page === 'cover') return; // back from a photo opened on the cover
+    if (!cover || coverIsPhone !== phone.matches) cover = pickCover();
+    renderCover();
+    showPage('cover');
+}
+
+function showAbout() {
+    view = '';
+    list = photos;
+    showPage('about', 'about');
+}
+
+// The about text is in index.html. Until there is some, the page and its link stay hidden.
+const hasAbout = () => $('about').textContent.trim() !== '';
+
+/* Grid */
+
+function renderGrid() {
+    const tiles = list.map((p, i) => {
+        const img = el('img', { width: p.w, height: p.h, alt: '', decoding: 'async', loading: i > 11 ? 'lazy' : 'eager', src: p.thumb });
+        const tile = el('a', { className: 'tile', href: photoHash(p), ariaLabel: `open photo ${i + 1} of ${list.length}` }, img);
+        tile.style.setProperty('--ar', (p.w / p.h).toFixed(4)); // styles.css sizes the rows with this
+        tile.dataset.file = p.file;
+        return tile;
+    });
+    $('gallery').classList.toggle('is-cols', phone.matches);
+    if (!phone.matches) {
+        $('gallery').replaceChildren(...tiles);
+        return;
     }
+    // phones: two columns. Each photo goes in the shorter one, so the order still reads left to right
+    const columns = [el('div', { className: 'col' }), el('div', { className: 'col' })];
+    const heights = [0, 0];
+    list.forEach((p, i) => {
+        const shorter = heights[0] <= heights[1] ? 0 : 1;
+        columns[shorter].append(tiles[i]);
+        heights[shorter] += p.h / p.w;
+    });
+    $('gallery').replaceChildren(...columns);
+}
 
-    function renderNav() {
-        navEl.textContent = '';
-        navEl.hidden = albums.length === 0;
-        if (!albums.length) return;
+// An album's note is plain text: a blank line starts a new paragraph, web addresses become links.
+function renderNote(note = '') {
+    const link = /(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'])/;
+    const paragraphs = note.trim().split(/\n\s*\n/).filter(Boolean);
+    $('album-note').hidden = !paragraphs.length;
+    $('album-note').replaceChildren(...paragraphs.map((text) => el('p', {},
+        ...text.split('\n').flatMap((line, i) => [
+            ...(i ? [el('br')] : []),
+            // splitting on the pattern puts the addresses at the odd positions
+            ...line.split(link).map((part, j) => (j % 2
+                ? el('a', { href: part, rel: 'noopener' }, part.replace(/^https?:\/\//, ''))
+                : part)),
+        ]))));
+}
 
-        const isYear = (a) => /^\d{4}$/.test(a.slug);
-        const others = albums.filter((a) => !PLACES.includes(a.slug));
-        const places = PLACES.map((slug) => albums.find((a) => a.slug === slug)).filter(Boolean);
-        const years = others.filter(isYear).sort((a, b) => b.slug.localeCompare(a.slug));
-        const onAlbum = renderedView !== COVER && renderedView !== ABOUT;
-        for (const column of [
-            [{ slug: '', title: 'all' }, ...places],
-            [...others.filter((a) => !isYear(a)), ...years],
-        ]) {
-            const ul = document.createElement('ul');
-            for (const a of column) {
-                const link = document.createElement('a');
-                link.href = albumHash(a.slug);
-                link.textContent = a.title;
-                if (onAlbum && a.slug === view) link.setAttribute('aria-current', 'page');
-                const li = document.createElement('li');
-                li.appendChild(link);
-                ul.appendChild(li);
-            }
-            navEl.appendChild(ul);
-        }
+/* Landing page: one photo, picked at random on each visit */
 
-        // phones: the button that opens the list is named after the album you're in
-        const current = albums.find((a) => a.slug === view);
-        navToggle.textContent = !onAlbum ? 'albums' : current ? current.title : 'all';
-        navToggle.setAttribute('aria-label', onAlbum ? `albums, showing ${navToggle.textContent}` : 'albums');
-        navToggle.classList.toggle('is-current', onAlbum);
-        if (renderedView === ABOUT) aboutLink.setAttribute('aria-current', 'page');
-        else aboutLink.removeAttribute('aria-current');
+function pickCover() {
+    coverIsPhone = phone.matches;
+    const tagged = (tag) => (p) => p.tags.includes(tag);
+    const tall = photos.filter((p) => p.h / p.w >= 1.2);
+    const wide = photos.filter((p) => p.w / p.h >= 1.2);
+    // the first of these that has any photos
+    const pools = [
+        ...(coverIsPhone ? [tall.filter(tagged(PHONE_COVER_TAG)), tall.filter(tagged(COVER_TAG)), tall] : []),
+        photos.filter(tagged(COVER_TAG)),
+        wide,
+        photos,
+    ];
+    return random(pools.find((pool) => pool.length));
+}
+
+function renderCover() {
+    const p = cover;
+    // phones get the small copy, which is plenty at that width
+    const picture = el('picture', {},
+        el('source', { media: phone.media, srcset: p.thumb }),
+        el('img', { width: p.w, height: p.h, alt: '', decoding: 'async', src: p.full }));
+    const frame = el('div', { className: 'cover-link' }, picture);
+    frame.style.backgroundImage = `url("${p.thumb}")`; // shows while the full copy loads
+    // phones: tapping opens the photo in its smallest album, so a place beats "b/w" or "color"
+    frame.addEventListener('click', () => {
+        if (!phone.matches) return;
+        const [home] = albumsOf(p).sort((a, b) => inAlbum(a.slug).length - inAlbum(b.slug).length);
+        location.hash = home ? `#album/${home.slug}/${p.file}` : `#photo/${p.file}`;
+    });
+
+    const caption = el('figcaption', { className: 'cover-meta' }, el('span', { className: 'cover-tags' }, ...albumLinks(p)));
+    if (p.date) caption.append(el('time', { className: 'cover-date', dateTime: p.date.slice(0, 10) }, formatDate(p.date)));
+    $('cover').style.setProperty('--ar', (p.w / p.h).toFixed(4));
+    $('cover').replaceChildren(frame, caption);
+}
+
+/* Desktop viewer */
+
+const box = $('lightbox');
+const boxImg = $('lb-img');
+let index = -1; // the open photo's place in `list`
+let opener = null; // what had focus before it opened
+
+function showInBox(i) {
+    index = i;
+    boxImg.classList.add('is-loading');
+    boxImg.src = list[i].full;
+    $('lb-count').textContent = `${i + 1} of ${list.length}`;
+    $('lb-tags').replaceChildren(...albumLinks(list[i]));
+    $('lb-prev').disabled = i === 0;
+    $('lb-next').disabled = i === list.length - 1;
+    // have the photos on either side ready
+    for (const p of [list[i - 1], list[i + 1]]) if (p) new Image().src = p.full;
+}
+
+function openBox(i) {
+    if (box.hidden) {
+        opener = document.activeElement;
+        box.hidden = false;
+        document.body.classList.add('no-scroll');
+        box.focus(); // the viewer itself, not a button, so no focus ring shows
     }
+    showInBox(i);
+}
 
-    function makeTile(p, i) {
-            const a = document.createElement('a');
-            a.className = 'tile';
-            a.href = photoHash(p);
-            a.style.setProperty('--ar', (p.w / p.h).toFixed(4));
-            a.setAttribute('aria-label', `open photo ${i + 1} of ${list.length}`);
-            a.dataset.file = p.file;
+function closeBox() {
+    if (box.hidden) return;
+    setFullScreen(false);
+    box.hidden = true;
+    document.body.classList.remove('no-scroll');
+    boxImg.removeAttribute('src');
+    opener?.focus();
+}
 
-            const img = document.createElement('img');
-            img.src = thumbSrc(p);
-            img.width = p.w;
-            img.height = p.h;
-            img.alt = '';
-            img.decoding = 'async';
-            if (i > 11) img.loading = 'lazy';
-            a.appendChild(img);
-            return a;
+function step(by) {
+    if (!list[index + by]) return;
+    showInBox(index + by);
+    history.replaceState(null, '', photoHash(list[index]));
+}
+
+// Clicking the photo hides the controls, turns the background black and asks for real full screen.
+function setFullScreen(on) {
+    box.classList.toggle('is-immersive', on);
+    if (on) box.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+
+boxImg.addEventListener('load', () => boxImg.classList.remove('is-loading'));
+boxImg.addEventListener('click', () => setFullScreen(!box.classList.contains('is-immersive')));
+document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) box.classList.remove('is-immersive');
+});
+$('lb-close').addEventListener('click', leavePhoto);
+$('lb-prev').addEventListener('click', () => step(-1));
+$('lb-next').addEventListener('click', () => step(1));
+
+document.addEventListener('keydown', (e) => {
+    if (box.hidden) return;
+    if (e.key === 'Escape') leavePhoto();
+    if (e.key === 'ArrowLeft') step(-1);
+    if (e.key === 'ArrowRight') step(1);
+    if (e.key === 'Tab') {
+        // keep the focus inside the viewer
+        const stops = [...box.querySelectorAll('button:enabled, a')];
+        const at = stops.indexOf(document.activeElement);
+        const next = e.shiftKey ? Math.max(at, 0) - 1 : at + 1;
+        e.preventDefault();
+        stops.at(next % stops.length).focus();
     }
+});
 
-    function renderGrid() {
-        const frag = document.createDocumentFragment();
-        galleryEl.classList.toggle('is-cols', phone.matches);
-        if (phone.matches) {
-            // phones: two columns, each photo at its real shape; each goes in the shorter column so
-            // the album order still reads left-to-right, top-to-bottom
-            const cols = [document.createElement('div'), document.createElement('div')];
-            const height = [0, 0];
-            list.forEach((p, i) => {
-                const k = height[0] <= height[1] ? 0 : 1;
-                cols[k].appendChild(makeTile(p, i));
-                height[k] += p.h / p.w;
-            });
-            cols.forEach((c) => {
-                c.className = 'col';
-                frag.appendChild(c);
-            });
+// tablets: swipe sideways
+let touch = null;
+box.addEventListener('touchstart', (e) => { touch = e.changedTouches[0]; }, { passive: true });
+box.addEventListener('touchend', (e) => {
+    const dx = e.changedTouches[0].clientX - touch.clientX;
+    const dy = e.changedTouches[0].clientY - touch.clientY;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+}, { passive: true });
+
+/* Phone viewer */
+
+const phoneViewer = createPhoneViewer({
+    onShow(p, swiped) {
+        $('pv-tags').replaceChildren(...albumLinks(p));
+        if (swiped) history.replaceState(null, '', photoHash(p));
+    },
+    onClose: leavePhoto,
+});
+
+/* Opening and closing photos, and page addresses:
+     #   landing page        #album/<tag>           #photo/<file>
+     #all   #about           #album/<tag>/<file>    (old links like #photo/<album>/<file> work too) */
+
+function openPhoto(p) {
+    if (phone.matches) phoneViewer.open(list, list.indexOf(p));
+    else openBox(list.indexOf(p));
+}
+
+function closePhoto() {
+    closeBox();
+    const last = phoneViewer.close();
+    // back on the grid, with the last photo you looked at in view
+    if (last) document.querySelector(`[data-file="${CSS.escape(last.file)}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+// changes the address, which makes route() close the photo
+function leavePhoto() {
+    location.hash = page === 'cover' ? '' : albumHash(view);
+}
+
+function route() {
+    const [kind, ...rest] = decodeURIComponent(location.hash.slice(1)).split('/');
+    toggleMenu(false);
+
+    const file = kind === 'photo' ? rest.at(-1) : rest[1];
+    const photo = photos.find((p) => p.file === file);
+    if (photo && kind === 'album') {
+        const slug = albumsOf(photo).some((a) => a.slug === rest[0]) ? rest[0] : '';
+        if (slug && page === 'cover' && phone.matches) {
+            // opened from the cover: step through its album, but keep the cover underneath
+            view = slug;
+            list = inAlbum(slug);
         } else {
-            list.forEach((p, i) => frag.appendChild(makeTile(p, i)));
+            showGrid(slug);
         }
-        galleryEl.textContent = '';
-        galleryEl.appendChild(frag);
+        return openPhoto(photo);
+    }
+    if (photo && kind === 'photo') {
+        if (!list.includes(photo)) showGrid('');
+        return openPhoto(photo);
     }
 
-    // An album's note: plain text. Blank line = new paragraph, line break kept,
-    // web addresses become links. Built from text nodes, never HTML.
-    const URL_RE = /(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'])/g;
-    function renderNote(album) {
-        noteEl.textContent = '';
-        const text = album && typeof album.note === 'string' ? album.note.trim() : '';
-        noteEl.hidden = !text;
-        if (!text) return;
-        for (const para of text.split(/\n\s*\n/)) {
-            const p = document.createElement('p');
-            para.split('\n').forEach((line, i) => {
-                if (i) p.appendChild(document.createElement('br'));
-                line.split(URL_RE).forEach((part, j) => {
-                    if (!part) return;
-                    if (j % 2) {
-                        const a = document.createElement('a');
-                        a.href = part;
-                        a.textContent = part.replace(/^https?:\/\//, '');
-                        a.rel = 'noopener';
-                        p.appendChild(a);
-                    } else {
-                        p.appendChild(document.createTextNode(part));
-                    }
-                });
-            });
-            noteEl.appendChild(p);
-        }
-    }
+    closePhoto();
+    if (kind === 'album') showGrid(rest[0]);
+    else if (kind === 'all') showGrid('');
+    else if (kind === 'about' && hasAbout()) showAbout();
+    else showCover();
+}
 
-    function setView(slug) {
-        if (slug === renderedView) return;
-        const album = albums.find((a) => a.slug === slug);
-        view = album ? slug : '';
-        renderedView = view;
-        list = album ? inAlbum(slug) : photos;
-        document.title = album ? `${album.title} — ${SITE}` : SITE;
-        coverEl.hidden = true;
-        galleryEl.hidden = false;
-        aboutEl.hidden = true;
-        window.scrollTo(0, 0);
-        renderNav();
-        renderNote(album);
-        renderGrid();
-    }
+/* Start */
 
-    /* Landing page: one landscape photo, scaled up where the grid would be.
-       A new one is picked on every page load. Clicking it opens its album. */
+function toggleMenu(open) {
+    document.querySelector('.layout').classList.toggle('nav-open', open);
+    $('nav-toggle').ariaExpanded = String(open);
+}
+$('nav-toggle').addEventListener('click', () => toggleMenu($('nav-toggle').ariaExpanded !== 'true'));
 
-    const random = (pool) => pool[Math.floor(Math.random() * pool.length)];
-    const isTall = (p) => p.h / p.w >= 1.2;
-
-    // desktop: photos tagged "cover", else any landscape, else anything
-    function pickDesktopCover() {
-        const chosen = photos.filter((p) => p.tags.includes(COVER_TAG));
-        const wide = photos.filter((p) => p.w / p.h >= 1.2);
-        return random(chosen.length ? chosen : wide.length ? wide : photos);
-    }
-
-    // phones: vertical photos tagged "phone cover", else vertical ones tagged "cover",
-    // else any vertical photo, else the desktop pick
-    function pickPhoneCover() {
-        const tall = photos.filter(isTall);
-        const pools = [
-            tall.filter((p) => p.tags.includes(PHONE_COVER_TAG)),
-            tall.filter((p) => p.tags.includes(COVER_TAG)),
-            tall,
-        ];
-        const pool = pools.find((x) => x.length);
-        return pool ? random(pool) : pickDesktopCover();
-    }
-
-    function pickCover() {
-        coverIsPhone = phone.matches;
-        return coverIsPhone ? pickPhoneCover() : pickDesktopCover();
-    }
-
-    // the photo's most specific album (fewest photos), so a place beats "b/w" or "color"
-    function homeAlbum(p) {
-        let best = null;
-        let size = Infinity;
-        for (const a of albums) {
-            if (!p.tags.includes(a.slug)) continue;
-            const n = inAlbum(a.slug).length;
-            if (n < size) {
-                best = a;
-                size = n;
-            }
-        }
-        return best;
-    }
-
-    function formatDate(d) {
-        const m = typeof d === 'string' && d.match(/^(\d{4})-(\d{2})-(\d{2})/);
-        return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : '';
-    }
-
-    function renderCover() {
-        const p = cover;
-        const home = homeAlbum(p);
-        coverEl.textContent = '';
-        coverEl.style.setProperty('--ar', (p.w / p.h).toFixed(4));
-
-        // desktop: the cover is just a picture (its album links are underneath, so a click on the
-        // big photo doesn't send people to the album and on into the viewer by accident)
-        const link = document.createElement('div');
-        link.className = 'cover-link';
-        // the small grid copy shows straight away underneath while the sharp one loads
-        link.style.backgroundImage = `url("${thumbSrc(p)}")`;
-        // phones: tapping opens it in the viewer, in the album it comes from; closing comes back here
-        link.addEventListener('click', () => {
-            if (!phone.matches) return;
-            location.hash = home ? `#album/${home.slug}/${p.file}` : `#photo/${p.file}`;
-        });
-        // phones get the 800px grid copy (plenty at phone width, a fraction of the download)
-        const picture = document.createElement('picture');
-        const small = document.createElement('source');
-        small.media = '(max-width: 860px)';
-        small.srcset = thumbSrc(p);
-        picture.appendChild(small);
-        const img = document.createElement('img');
-        img.src = fullSrc(p);
-        img.width = p.w;
-        img.height = p.h;
-        img.alt = '';
-        img.decoding = 'async';
-        picture.appendChild(img);
-        link.appendChild(picture);
-        coverEl.appendChild(link);
-
-        // underneath: the albums it's in (sidebar order) and the date it was taken
-        const meta = document.createElement('figcaption');
-        meta.className = 'cover-meta';
-        const tags = document.createElement('span');
-        tags.className = 'cover-tags';
-        for (const a of albums.filter((x) => p.tags.includes(x.slug))) {
-            const t = document.createElement('a');
-            t.href = albumHash(a.slug);
-            t.textContent = a.title;
-            tags.appendChild(t);
-        }
-        meta.appendChild(tags);
-        const date = formatDate(p.date);
-        if (date) {
-            const time = document.createElement('time');
-            time.className = 'cover-date';
-            time.dateTime = p.date.slice(0, 10);
-            time.textContent = date;
-            meta.appendChild(time);
-        }
-        coverEl.appendChild(meta);
-    }
-
-    function showCover() {
-        if (renderedView === COVER) {
-            // back from the viewer opened on the cover
-            view = '';
-            list = photos;
-            return;
-        }
-        if (!cover || coverIsPhone !== phone.matches) cover = pickCover();
-        view = '';
-        renderedView = COVER;
-        list = photos;
-        document.title = SITE;
-        renderNav();
-        renderNote(null);
-        aboutEl.hidden = true;
-        galleryEl.textContent = '';
-        galleryEl.hidden = true;
-        renderCover();
-        coverEl.hidden = false;
-    }
-
-    /* About page: the text is in index.html. Until there is some, the page and its link stay hidden. */
-    const hasAbout = () => aboutEl.textContent.trim() !== '';
-
-    function showAbout() {
-        view = '';
-        renderedView = ABOUT;
-        list = photos;
-        document.title = `about — ${SITE}`;
-        renderNav();
-        renderNote(null);
-        coverEl.hidden = true;
-        galleryEl.textContent = '';
-        galleryEl.hidden = true;
-        aboutEl.hidden = false;
-        window.scrollTo(0, 0);
-    }
-
-    /* Viewer */
-
-    function preload(i) {
-        if (i < 0 || i >= list.length) return;
-        const img = new Image();
-        img.src = fullSrc(list[i]);
-    }
-
-    // the albums this photo is in, in sidebar order; each opens that album (and its note)
-    function renderPhotoTags(p, el = lbTags) {
-        el.textContent = '';
-        for (const a of albums.filter((x) => p.tags.includes(x.slug))) {
-            let item;
-            if (a.slug === view) {
-                item = document.createElement('span');
-                item.setAttribute('aria-current', 'page');
-            } else {
-                item = document.createElement('a');
-                item.href = albumHash(a.slug);
-            }
-            item.textContent = a.title;
-            el.appendChild(item);
-        }
-        el.hidden = !el.childElementCount;
-    }
-
-    function show(i) {
-        idx = i;
-        const p = list[i];
-        lbImg.classList.add('is-loading');
-        lbImg.onload = () => lbImg.classList.remove('is-loading');
-        lbImg.src = fullSrc(p);
-        lbCount.textContent = `${i + 1} of ${list.length}`;
-        renderPhotoTags(p);
-        lbPrev.disabled = i === 0;
-        lbNext.disabled = i === list.length - 1;
-        preload(i - 1);
-        preload(i + 1);
-    }
-
-    function openAt(i) {
-        if (i < 0) return;
-        if (lb.hidden) {
-            opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
-            lb.hidden = false;
-            document.body.classList.add('no-scroll');
-            lb.focus(); // the viewer itself, not the close button, so no focus ring shows on a tap
-        }
-        show(i);
-    }
-
-    /* Phone viewer: one slide per photo in a sideways scroller that snaps, so swiping follows
-       the finger like the Photos app. Images load for the open photo and its neighbours. */
-
-    function pvLoad(j) {
-        const slide = pvTrack.children[j];
-        if (!slide) return;
-        const img = slide.firstChild;
-        if (img.getAttribute('src')) return;
-        const p = pvList[j];
-        const long = Math.max(p.w, p.h);
-        img.srcset = `${thumbSrc(p)} ${Math.round((800 * p.w) / long)}w, ${fullSrc(p)} ${p.w}w`;
-        img.sizes = '100vw';
-        img.src = thumbSrc(p);
-    }
-
-    function pvShow(i) {
-        pvIdx = i;
-        pvCount.textContent = `${i + 1} of ${pvList.length}`;
-        renderPhotoTags(pvList[i], pvTags);
-        pvLoad(i);
-        pvLoad(i - 1);
-        pvLoad(i + 1);
-    }
-
-    function openPv(i) {
-        if (i < 0) return;
-        if (pv.hidden) {
-            pv.hidden = false;
-            pv.classList.remove('is-bare');
-            document.documentElement.classList.add('pv-open');
-            document.body.classList.add('no-scroll');
-            if (themeMeta) themeMeta.content = '#000';
-            pv.focus();
-        }
-        if (pvList !== list) {
-            pvList = list;
-            pvTrack.textContent = '';
-            for (const p of list) {
-                const slide = document.createElement('div');
-                slide.className = 'pv-slide';
-                const img = document.createElement('img');
-                img.alt = '';
-                img.decoding = 'async';
-                slide.appendChild(img);
-                pvTrack.appendChild(slide);
-            }
-        }
-        pvWidth = pvTrack.clientWidth;
-        pvTrack.scrollLeft = i * pvWidth;
-        pvShow(i);
-    }
-
-    function closePv() {
-        if (pv.hidden) return;
-        clearTimeout(tapTimer);
-        gesture = null;
-        zs = 1;
-        zx = 0;
-        zy = 0;
-        const img = pvImg();
-        if (img) {
-            img.style.transition = 'none';
-            img.style.transform = '';
-        }
-        pv.classList.remove('is-zoomed', 'is-dragging');
-        pv.hidden = true;
-        document.documentElement.classList.remove('pv-open');
-        document.body.classList.remove('no-scroll');
-        if (themeMeta) themeMeta.content = PAPER;
-        // back on the grid with the last photo you looked at in view
-        const p = pvList && pvList[pvIdx];
-        const tile = p && galleryEl.querySelector(`[data-file="${CSS.escape(p.file)}"]`);
-        if (tile) tile.scrollIntoView({ block: 'nearest' });
-        pvIdx = -1;
-    }
-
-    function closeBox() {
-        closePv();
-        if (lb.hidden) return;
-        setImmersive(false);
-        lb.hidden = true;
-        document.body.classList.remove('no-scroll');
-        lbImg.removeAttribute('src');
-        if (opener && document.contains(opener)) opener.focus();
-        opener = null;
-    }
-
-    // full screen: tap the photo to hide the controls (black background); tap again to bring them back.
-    // Where the browser allows it (not iPhone Safari), the browser's own chrome goes too.
-    function setImmersive(on) {
-        lb.classList.toggle('is-immersive', on);
-        if (on && lb.requestFullscreen && !document.fullscreenElement) {
-            lb.requestFullscreen().catch(() => {});
-        } else if (!on && document.fullscreenElement && document.exitFullscreen) {
-            document.exitFullscreen().catch(() => {});
-        }
-    }
-
-    function step(d) {
-        const n = idx + d;
-        if (n < 0 || n >= list.length) return;
-        show(n);
-        history.replaceState(null, '', photoHash(list[n]));
-    }
-
-    function requestClose() {
-        location.hash = renderedView === COVER ? '' : albumHash(view);
-    }
-
-    /* Routing:  # (cover)  |  #all  |  #album/<tag>  |  #album/<tag>/<file>  |  #photo/<file>
-       (old links like #photo/<album>/<file> still open the photo) */
-
-    function openPhoto(p) {
-        if (phone.matches) openPv(list.indexOf(p));
-        else openAt(list.indexOf(p));
-    }
-
-    function route() {
-        const h = decodeURIComponent(location.hash.slice(1));
-        const byFile = (file) => photos.find((p) => p.file === file);
-
-        layoutEl.classList.remove('nav-open');
-        navToggle.setAttribute('aria-expanded', 'false');
-
-        let m = h.match(/^album\/([^/]+)\/([^/]+)$/);
-        if (m && byFile(m[2])) {
-            const p = byFile(m[2]);
-            // phones, opened from the cover: view the photo in its album but keep the cover underneath
-            if (phone.matches && renderedView === COVER && p.tags.includes(m[1]) && albums.some((a) => a.slug === m[1])) {
-                view = m[1];
-                list = inAlbum(view);
-                openPhoto(p);
-                return;
-            }
-            setView(p.tags.includes(m[1]) ? m[1] : '');
-            openPhoto(p);
-            return;
-        }
-
-        m = h.match(/^photo\/(?:[^/]+\/)?([^/]+)$/);
-        if (m && byFile(m[1])) {
-            const p = byFile(m[1]);
-            if (!list.includes(p)) setView('');
-            openPhoto(p);
-            return;
-        }
-
-        closeBox();
-        m = h.match(/^album\/([^/]+)$/);
-        if (m) setView(m[1]);
-        else if (h === 'all') setView('');
-        else if (h === 'about' && hasAbout()) showAbout();
-        else showCover();
-    }
-
-    function init(data) {
-        photos = (Array.isArray(data.photos) ? data.photos : [])
-            .filter((p) => p && p.file && p.w && p.h)
-            .map((p) => ({ ...p, tags: Array.isArray(p.tags) ? p.tags : [] }));
-        albums = (Array.isArray(data.albums) ? data.albums : [])
-            .filter((a) => a && a.slug && !HIDDEN_TAGS.includes(a.slug) && inAlbum(a.slug).length);
-
-        if (!photos.length) {
-            statusEl.textContent = 'no photos yet.';
-            return;
-        }
-        statusEl.hidden = true;
-        aboutLink.hidden = !hasAbout();
+function start(data) {
+    photos = data.photos.map((p) => ({ ...p, full: `photos/${p.file}`, thumb: `photos/thumbs/${p.file}` }));
+    albums = data.albums.filter((a) => a.slug !== COVER_TAG && a.slug !== PHONE_COVER_TAG);
+    if (!photos.length) throw new Error('photos.json has no photos');
+    $('status').hidden = true;
+    $('about-link').hidden = !hasAbout();
+    route();
+    window.addEventListener('hashchange', route);
+    // the window crossed the phone width: lay the page out again
+    phone.addEventListener('change', () => {
+        closePhoto();
+        // but keep the cover if a photo opened from it is showing
+        if (page !== 'cover' || !location.hash.slice(1)) page = null;
         route();
-        window.addEventListener('hashchange', route);
-        // crossing the phone/desktop size: lay the page out again for the new size
-        phone.addEventListener('change', () => {
-            closeBox();
-            // the cover too, unless a photo opened from it is showing (phones and desktop pick
-            // from different photos, so showCover picks again for the new size)
-            if (renderedView !== COVER || !location.hash.slice(1)) renderedView = null;
-            route();
-        });
-    }
-
-    /* Events */
-
-    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-
-    navToggle.addEventListener('click', () => {
-        const open = layoutEl.classList.toggle('nav-open');
-        navToggle.setAttribute('aria-expanded', String(open));
     });
+}
 
-    pvClose.addEventListener('click', requestClose);
-    /* Phone viewer gestures: tap = show/hide the controls, double-tap = zoom in at that spot (or back
-       out), pinch = zoom, drag while zoomed = move around the photo, swipe down = close. Sideways swipes
-       are the track's own scrolling. Zooming in swaps the 800px copy for the full one. */
-    const ZOOM = 2.5;
-    const MAX_ZOOM = 4;
-    let zs = 1; // scale of the open photo
-    let zx = 0; // its offset, px
-    let zy = 0;
-    let gesture = null;
-    let lastTap = null;
-    let tapTimer = 0;
-    let lastTouchEnd = 0;
+$('copyright').textContent = `© ${new Date().getFullYear()} j cretella`;
+history.scrollRestoration = 'manual';
 
-    function pvImg() {
-        const slide = pvIdx >= 0 ? pvTrack.children[pvIdx] : null;
-        return slide ? slide.firstChild : null;
-    }
-
-    function trackCentre() {
-        const r = pvTrack.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
-    }
-
-    // keep the zoomed photo covering the screen (no empty edges dragged into view)
-    function clampPan() {
-        const p = pvList[pvIdx];
-        const c = trackCentre();
-        const k = Math.min(c.w / p.w, c.h / p.h); // object-fit: contain
-        const mx = Math.max(0, (p.w * k * zs - c.w) / 2);
-        const my = Math.max(0, (p.h * k * zs - c.h) / 2);
-        zx = Math.min(mx, Math.max(-mx, zx));
-        zy = Math.min(my, Math.max(-my, zy));
-    }
-
-    // scale to s, keeping the photo point that was under (from.px, from.py) under (x, y)
-    function zoomTo(s, x, y, from = { s: zs, x: zx, y: zy, px: x, py: y }) {
-        const c = trackCentre();
-        const ux = (from.px - c.x - from.x) / from.s;
-        const uy = (from.py - c.y - from.y) / from.s;
-        zs = Math.min(MAX_ZOOM, Math.max(1, s));
-        zx = x - c.x - ux * zs;
-        zy = y - c.y - uy * zs;
-        clampPan();
-    }
-
-    function applyZoom(animate) {
-        const img = pvImg();
-        if (!img) return;
-        img.style.transition = animate ? 'transform 220ms ease' : 'none';
-        img.style.transform = zs > 1 ? `translate(${zx}px, ${zy}px) scale(${zs})` : '';
-        pv.classList.toggle('is-zoomed', zs > 1);
-        if (zs > 1) sharpen(img, pvList[pvIdx]);
-    }
-
-    function resetZoom(animate) {
-        zs = 1;
-        zx = 0;
-        zy = 0;
-        applyZoom(animate);
-    }
-
-    // zoomed in on a phone: swap in the full-size copy once it has downloaded
-    function sharpen(img, p) {
-        if (img.dataset.full) return;
-        img.dataset.full = '1';
-        const full = new Image();
-        full.onload = () => {
-            img.removeAttribute('srcset');
-            img.src = full.src;
-        };
-        full.src = fullSrc(p);
-    }
-
-    function tap(x, y) {
-        const now = Date.now();
-        if (lastTap && now - lastTap.t < 300 && Math.hypot(x - lastTap.x, y - lastTap.y) < 40) {
-            clearTimeout(tapTimer);
-            lastTap = null;
-            if (zs > 1) {
-                resetZoom(true);
-            } else {
-                zoomTo(ZOOM, x, y);
-                applyZoom(true);
-            }
-            return;
-        }
-        lastTap = { t: now, x, y };
-        clearTimeout(tapTimer);
-        // wait to see if it's a double-tap before showing/hiding the controls
-        tapTimer = setTimeout(() => {
-            lastTap = null;
-            pv.classList.toggle('is-bare');
-        }, 300);
-    }
-
-    const span = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-
-    pvTrack.addEventListener('touchstart', (e) => {
-        const t = e.touches;
-        if (t.length === 2) {
-            gesture = {
-                kind: 'pinch',
-                d: span(t[0], t[1]),
-                from: { s: zs, x: zx, y: zy, px: (t[0].clientX + t[1].clientX) / 2, py: (t[0].clientY + t[1].clientY) / 2 },
-            };
-        } else if (t.length === 1) {
-            gesture = { kind: null, x0: t[0].clientX, y0: t[0].clientY, zx, zy, time: Date.now(), moved: false };
-        }
-    }, { passive: true });
-
-    pvTrack.addEventListener('touchmove', (e) => {
-        const g = gesture;
-        if (!g) return;
-        const t = e.touches;
-        if (g.kind === 'pinch') {
-            if (t.length !== 2) return;
-            e.preventDefault();
-            const x = (t[0].clientX + t[1].clientX) / 2;
-            const y = (t[0].clientY + t[1].clientY) / 2;
-            zoomTo((g.from.s * span(t[0], t[1])) / g.d, x, y, g.from);
-            applyZoom(false);
-            return;
-        }
-        if (t.length !== 1) return;
-        const dx = t[0].clientX - g.x0;
-        const dy = t[0].clientY - g.y0;
-        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) g.moved = true;
-        if (zs > 1) {
-            e.preventDefault();
-            zx = g.zx + dx;
-            zy = g.zy + dy;
-            clampPan();
-            applyZoom(false);
-            return;
-        }
-        if (g.kind === null && g.moved) g.kind = dy > 0 && Math.abs(dy) > Math.abs(dx) ? 'dismiss' : 'swipe';
-        if (g.kind === 'dismiss') {
-            e.preventDefault();
-            g.dy = Math.max(0, dy);
-            const img = pvImg();
-            if (img) {
-                img.style.transition = 'none';
-                img.style.transform = `translate(${dx * 0.4}px, ${g.dy}px) scale(${1 - Math.min(g.dy / 1200, 0.2)})`;
-            }
-            pv.classList.add('is-dragging');
-        }
-    }, { passive: false });
-
-    pvTrack.addEventListener('touchend', (e) => {
-        const g = gesture;
-        if (!g) return;
-        if (e.touches.length) {
-            // one finger of a pinch lifted: carry on as a drag from here
-            if (g.kind === 'pinch') {
-                const t = e.touches[0];
-                gesture = { kind: null, x0: t.clientX, y0: t.clientY, zx, zy, time: 0, moved: true };
-            }
-            return;
-        }
-        gesture = null;
-        lastTouchEnd = Date.now();
-        if (g.kind === 'pinch') {
-            if (zs < 1.05) resetZoom(true);
-            return;
-        }
-        if (g.kind === 'dismiss') {
-            if (g.dy > 90) {
-                requestClose();
-                return;
-            }
-            pv.classList.remove('is-dragging');
-            const img = pvImg();
-            if (img) {
-                img.style.transition = 'transform 220ms ease';
-                img.style.transform = '';
-            }
-            return;
-        }
-        if (!g.moved && Date.now() - g.time < 300) {
-            const t = e.changedTouches[0];
-            tap(t.clientX, t.clientY);
-        }
-    }, { passive: true });
-
-    pvTrack.addEventListener('touchcancel', () => {
-        gesture = null;
-        pv.classList.remove('is-dragging');
-        if (zs > 1) return;
-        const img = pvImg();
-        if (img) img.style.transform = '';
-    }, { passive: true });
-
-    // mouse (and the click iOS sends after a tap, which the touch handlers already dealt with)
-    pvTrack.addEventListener('click', (e) => {
-        if (Date.now() - lastTouchEnd < 700) return;
-        tap(e.clientX, e.clientY);
+fetch('photos.json', { cache: 'no-cache' })
+    .then((res) => res.json())
+    .then(start)
+    .catch((err) => {
+        console.error(err);
+        $('status').textContent = 'no photos yet.';
     });
-    pvTrack.addEventListener('scroll', () => {
-        const w = pvTrack.clientWidth;
-        if (!w || w !== pvWidth || !pvList) return; // mid-rotation: the resize handler re-aligns
-        const j = Math.round(pvTrack.scrollLeft / w);
-        if (j === pvIdx || j < 0 || j >= pvList.length) return;
-        pvShow(j);
-        history.replaceState(null, '', photoHash(pvList[j]));
-    }, { passive: true });
-    // turning the phone: stay on the same photo
-    window.addEventListener('resize', () => {
-        if (pv.hidden || pvIdx < 0) return;
-        if (zs > 1) resetZoom(false);
-        pvWidth = pvTrack.clientWidth;
-        pvTrack.scrollLeft = pvIdx * pvWidth;
-    });
-
-    lbClose.addEventListener('click', requestClose);
-    lbImg.addEventListener('click', () => setImmersive(!lb.classList.contains('is-immersive')));
-    document.addEventListener('fullscreenchange', () => {
-        if (!document.fullscreenElement) lb.classList.remove('is-immersive');
-    });
-    lbPrev.addEventListener('click', () => step(-1));
-    lbNext.addEventListener('click', () => step(1));
-
-    document.addEventListener('keydown', (e) => {
-        if (!pv.hidden && e.key === 'Escape') requestClose();
-        if (lb.hidden) return;
-        if (e.key === 'Escape') {
-            requestClose();
-        } else if (e.key === 'ArrowLeft') {
-            step(-1);
-        } else if (e.key === 'ArrowRight') {
-            step(1);
-        } else if (e.key === 'Tab') {
-            const stops = [lbClose, ...lbTags.querySelectorAll('a'), lbPrev, lbNext].filter((b) => !b.disabled);
-            const at = stops.indexOf(document.activeElement);
-            const next = e.shiftKey ? at - 1 : at + 1;
-            e.preventDefault();
-            stops[(next + stops.length) % stops.length].focus();
-        }
-    });
-
-    lb.addEventListener('touchstart', (e) => {
-        const t = e.changedTouches[0];
-        touchX = t.clientX;
-        touchY = t.clientY;
-    }, { passive: true });
-
-    lb.addEventListener('touchend', (e) => {
-        if (touchX === null) return;
-        const t = e.changedTouches[0];
-        const dx = t.clientX - touchX;
-        const dy = t.clientY - touchY;
-        touchX = touchY = null;
-        if (Math.abs(dx) > SWIPE && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
-    }, { passive: true });
-
-    fetch('photos.json', { cache: 'no-cache' })
-        .then((r) => {
-            if (!r.ok) throw new Error(`photos.json: ${r.status}`);
-            return r.json();
-        })
-        .then(init)
-        .catch(() => {
-            statusEl.textContent = 'no photos yet.';
-        });
-})();

@@ -39,7 +39,8 @@ Open the file in any text editor, save, look at http://localhost:8091 while the 
 | Your bio | `src/index.html`, inside `about-text`. The about page and its link stay hidden until there's text there |
 | Which albums count as places (first column) | the `PLACES` list near the top of `src/app.js` |
 | Colours, type, spacing | `src/styles.css` (the main settings are at the top) |
-| How the gallery and photo viewer behave | `src/app.js` |
+| How the gallery and the desktop photo viewer behave | `src/app.js` |
+| How the photo viewer on phones behaves (swipe, zoom) | `src/phone-viewer.js` |
 | The picture shown when someone shares a link | replace `src/og.jpg` (1200x630), or delete it and the next upload makes a new one |
 | Short names for albums ("sf" goes to "san francisco") | `SHORT_NAMES` near the top of `scripts/library.mjs` |
 | Size of the web copies (new uploads only) | `FULL` and `THUMB` near the top of `scripts/library.mjs` |
