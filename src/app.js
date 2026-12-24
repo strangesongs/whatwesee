@@ -16,8 +16,8 @@
     const lbNext = $('lb-next');
     const layoutEl = document.querySelector('.layout');
     const navToggle = $('nav-toggle');
-    const headEl = $('album-head');
-    const headTitle = $('album-title');
+    const aboutEl = $('about');
+    const aboutLink = $('about-link');
     // phones get their own viewer (pv): full screen on black, swipe between photos, tap to hide the
     // controls, fills the screen when the phone is turned. Desktop keeps the lightbox above.
     const pv = $('pv');
@@ -26,7 +26,7 @@
     const pvCount = $('pv-count');
     const pvTags = $('pv-tags');
     const themeMeta = document.querySelector('meta[name="theme-color"]');
-    const PAPER = themeMeta ? themeMeta.content : '#fbfaf8';
+    const PAPER = themeMeta ? themeMeta.content : '#e8e8e8';
     const phone = window.matchMedia('(max-width: 860px)');
 
     const SITE = 'what we see is what we are — j cretella';
@@ -41,6 +41,10 @@
     const PHONE_COVER_TAG = 'phone-cover';
     const HIDDEN_TAGS = [COVER_TAG, PHONE_COVER_TAG];
     const COVER = Symbol('cover'); // renderedView while the landing page's cover photo is showing
+    const ABOUT = Symbol('about'); // renderedView while the about page is showing
+    // the album list has two columns: these albums (by slug) in the first, every other album in the
+    // second, with the years last. Add a new place here to put it with the other places.
+    const PLACES = ['japan', 'los-angeles', 'san-francisco', 'nyc', 'new-mexico', 'joshua-tree'];
     const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
     // photos.json: { albums: [{ slug, title, note? }], photos: [{ file, w, h, tags: [slug], date? }] }
@@ -80,29 +84,35 @@
         navEl.hidden = albums.length === 0;
         if (!albums.length) return;
 
-        const ul = document.createElement('ul');
-        [{ slug: '', title: 'all' }, ...albums].forEach((a) => {
-            const li = document.createElement('li');
-            if (a.slug === view && renderedView !== COVER) {
-                const span = document.createElement('span');
-                span.className = 'is-active';
-                span.textContent = a.title;
-                span.setAttribute('aria-current', 'page');
-                li.appendChild(span);
-            } else {
+        const isYear = (a) => /^\d{4}$/.test(a.slug);
+        const others = albums.filter((a) => !PLACES.includes(a.slug));
+        const places = PLACES.map((slug) => albums.find((a) => a.slug === slug)).filter(Boolean);
+        const years = others.filter(isYear).sort((a, b) => b.slug.localeCompare(a.slug));
+        const onAlbum = renderedView !== COVER && renderedView !== ABOUT;
+        for (const column of [
+            [{ slug: '', title: 'all' }, ...places],
+            [...others.filter((a) => !isYear(a)), ...years],
+        ]) {
+            const ul = document.createElement('ul');
+            for (const a of column) {
                 const link = document.createElement('a');
                 link.href = albumHash(a.slug);
                 link.textContent = a.title;
+                if (onAlbum && a.slug === view) link.setAttribute('aria-current', 'page');
+                const li = document.createElement('li');
                 li.appendChild(link);
+                ul.appendChild(li);
             }
-            ul.appendChild(li);
-        });
-        navEl.appendChild(ul);
-        // phones show the albums as one sideways-scrolling line: keep the current one in view
-        const cur = ul.querySelector('.is-active');
-        if (cur && ul.scrollWidth > ul.clientWidth) {
-            ul.scrollLeft += cur.getBoundingClientRect().left - ul.getBoundingClientRect().left - 16;
+            navEl.appendChild(ul);
         }
+
+        // phones: the button that opens the list is named after the album you're in
+        const current = albums.find((a) => a.slug === view);
+        navToggle.textContent = !onAlbum ? 'albums' : current ? current.title : 'all';
+        navToggle.setAttribute('aria-label', onAlbum ? `albums, showing ${navToggle.textContent}` : 'albums');
+        navToggle.classList.toggle('is-current', onAlbum);
+        if (renderedView === ABOUT) aboutLink.setAttribute('aria-current', 'page');
+        else aboutLink.removeAttribute('aria-current');
     }
 
     function makeTile(p, i) {
@@ -119,13 +129,8 @@
             img.height = p.h;
             img.alt = '';
             img.decoding = 'async';
-            img.classList.add('fade');
-            const shown = () => img.classList.add('is-loaded');
-            img.addEventListener('load', shown, { once: true });
-            img.addEventListener('error', shown, { once: true });
             if (i > 11) img.loading = 'lazy';
             a.appendChild(img);
-            if (img.complete && img.naturalWidth) shown();
             return a;
     }
 
@@ -158,7 +163,6 @@
     const URL_RE = /(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'])/g;
     function renderNote(album) {
         noteEl.textContent = '';
-        noteEl.classList.remove('is-loaded');
         const text = album && typeof album.note === 'string' ? album.note.trim() : '';
         noteEl.hidden = !text;
         if (!text) return;
@@ -181,7 +185,6 @@
             });
             noteEl.appendChild(p);
         }
-        requestAnimationFrame(() => requestAnimationFrame(() => noteEl.classList.add('is-loaded')));
     }
 
     function setView(slug) {
@@ -193,8 +196,7 @@
         document.title = album ? `${album.title} — ${SITE}` : SITE;
         coverEl.hidden = true;
         galleryEl.hidden = false;
-        headTitle.textContent = album ? album.title : 'all';
-        headEl.hidden = false;
+        aboutEl.hidden = true;
         window.scrollTo(0, 0);
         renderNav();
         renderNote(album);
@@ -262,7 +264,7 @@
         // big photo doesn't send people to the album and on into the viewer by accident)
         const link = document.createElement('div');
         link.className = 'cover-link';
-        // the small grid copy shows straight away underneath; the sharp one fades in over it
+        // the small grid copy shows straight away underneath while the sharp one loads
         link.style.backgroundImage = `url("${thumbSrc(p)}")`;
         // phones: tapping opens it in the viewer, in the album it comes from; closing comes back here
         link.addEventListener('click', () => {
@@ -281,13 +283,8 @@
         img.height = p.h;
         img.alt = '';
         img.decoding = 'async';
-        img.classList.add('fade');
-        const shown = () => img.classList.add('is-loaded');
-        img.addEventListener('load', shown, { once: true });
-        img.addEventListener('error', shown, { once: true });
         picture.appendChild(img);
         link.appendChild(picture);
-        if (img.complete && img.naturalWidth) shown();
         coverEl.appendChild(link);
 
         // underneath: the albums it's in (sidebar order) and the date it was taken
@@ -327,11 +324,28 @@
         document.title = SITE;
         renderNav();
         renderNote(null);
-        headEl.hidden = true;
+        aboutEl.hidden = true;
         galleryEl.textContent = '';
         galleryEl.hidden = true;
         renderCover();
         coverEl.hidden = false;
+    }
+
+    /* About page: the text is in index.html. Until there is some, the page and its link stay hidden. */
+    const hasAbout = () => aboutEl.textContent.trim() !== '';
+
+    function showAbout() {
+        view = '';
+        renderedView = ABOUT;
+        list = photos;
+        document.title = `about — ${SITE}`;
+        renderNav();
+        renderNote(null);
+        coverEl.hidden = true;
+        galleryEl.textContent = '';
+        galleryEl.hidden = true;
+        aboutEl.hidden = false;
+        window.scrollTo(0, 0);
     }
 
     /* Viewer */
@@ -366,7 +380,7 @@
         lbImg.classList.add('is-loading');
         lbImg.onload = () => lbImg.classList.remove('is-loading');
         lbImg.src = fullSrc(p);
-        lbCount.textContent = `${i + 1} / ${list.length}`;
+        lbCount.textContent = `${i + 1} of ${list.length}`;
         renderPhotoTags(p);
         lbPrev.disabled = i === 0;
         lbNext.disabled = i === list.length - 1;
@@ -402,7 +416,7 @@
 
     function pvShow(i) {
         pvIdx = i;
-        pvCount.textContent = `${i + 1} / ${pvList.length}`;
+        pvCount.textContent = `${i + 1} of ${pvList.length}`;
         renderPhotoTags(pvList[i], pvTags);
         pvLoad(i);
         pvLoad(i - 1);
@@ -536,6 +550,7 @@
         m = h.match(/^album\/([^/]+)$/);
         if (m) setView(m[1]);
         else if (h === 'all') setView('');
+        else if (h === 'about' && hasAbout()) showAbout();
         else showCover();
     }
 
@@ -551,6 +566,7 @@
             return;
         }
         statusEl.hidden = true;
+        aboutLink.hidden = !hasAbout();
         route();
         window.addEventListener('hashchange', route);
         // crossing the phone/desktop size: lay the page out again for the new size

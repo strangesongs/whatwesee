@@ -417,7 +417,7 @@
     async function removePhotos(files) {
         try {
             setLibrary(await api('/api/delete', { files }));
-            toast(files.length === 1 ? 'removed' : `${files.length} photos removed`);
+            toast(`${files.length === 1 ? 'photo' : `${files.length} photos`} deleted — a copy is kept in staging/deleted`);
         } catch (err) {
             toast(err.message, true);
         }
@@ -487,7 +487,7 @@
         let armed = null;
         remove.addEventListener('click', () => {
             if (!armed) {
-                remove.textContent = 'delete for good?';
+                remove.textContent = 'really delete?';
                 remove.classList.add('is-armed');
                 armed = setTimeout(() => {
                     armed = null;
@@ -600,7 +600,7 @@
             return;
         }
         try {
-            const body = kind === 'add' ? { files, add: tags } : { files, remove: tags.map(keyOf) };
+            const body = kind === 'add' ? { files, add: tags } : { files, remove: tags };
             setLibrary(await api('/api/tags', body));
             bulkField.clear();
             toast(`${kind === 'add' ? 'tagged' : 'untagged'} ${files.length} photo${files.length === 1 ? '' : 's'}`);
@@ -645,7 +645,6 @@
                 item.note = 'not a photo';
             } else {
                 item.url = URL.createObjectURL(file);
-
             }
             queue.push(item);
         }
@@ -788,6 +787,7 @@
         b.textContent = 'publishing…';
         try {
             const { message } = await api('/api/publish', {});
+            setLibrary(await api('/api/library')); // publishing can bring in changes from GitHub
             toast(message);
         } catch (err) {
             toast(err.message, true);

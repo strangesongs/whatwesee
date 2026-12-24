@@ -1,62 +1,96 @@
 # what we see is what we are
 
-Photography by j cretella. A plain HTML/CSS/JS gallery with no framework and no runtime dependencies. Live at https://whatweseeiswhatweare.com/
+Photography by j cretella: https://whatweseeiswhatweare.com
+
+The site is plain HTML, CSS and JavaScript, with no framework and no database. GitHub hosts it for free.
+You add photos with **whatwesee studio**, the app in this folder.
 
 ## Adding photos
 
-Open **whatwesee studio** (the app in this folder; drag it to the Dock to keep it handy). The uploader opens in its own window.
+1. Open **whatwesee studio** (drag it to the Dock to keep it handy).
+2. Drop photos on the window, pick or type tags, press **upload**. Each tag is an album.
+3. Press **publish**. The live site updates in a minute or two.
 
-1. Drop photos onto the window (JPEG, PNG, WebP, TIFF; any size, originals are fine), type tags, press **upload**.
-   - Each tag becomes an album in the sidebar. A photo can have several tags, so it can be in several albums.
-   - Photos with no tags only show under "all".
-   - Each photo is resized to 2048px (viewer) and 800px (grid), and its location data is stripped. Your originals aren't copied or changed.
-2. Press **publish** (top right). The live site updates in a minute or two.
+JPEG, PNG, WebP, TIFF and iPhone (HEIC) photos all work. Export RAW and PSD files as JPEG first.
+The site gets a 3200px copy and an 800px copy of each photo, with location data removed.
+**Your originals aren't changed or copied, so keep them somewhere safe.**
 
-In the same window you can:
-- **retag** a photo, or select several and tag them at once
-- **reorder**: drag photos in "all" (the main page) or inside an album (only that album changes). New uploads go first. "sort by date taken" orders "all" or an album by date in one go.
-- **dates**: the date a photo was taken is read from the file when the camera or phone recorded it. Film scans usually carry the scan date or none, so click the date under a photo to set it.
-- **hide** a photo: it stays in the studio but comes off the site (and out of GitHub) when you publish. "show" puts it back. Tick "keep hidden for now" when uploading to stage new photos before they go live; the "hidden" filter lists them.
-- **albums**: rename them and change their order in the sidebar. Rename one to another album's name to merge the two.
-- **duplicates**: if an upload looks like a photo that's already in the studio (even with a different file name), it's held back with an "upload anyway" option.
-- **delete** a photo from the studio and the site for good.
+## Everything else in the studio
 
-Good to know about the app:
-- The first time, macOS may ask whether whatwesee studio can use files in this folder: choose **Allow**. If it says the app "can't be opened", right-click it, choose **Open**, then **Open** again (only needed once).
-- It needs Node.js installed (it is, on this Mac). The first launch on a new Mac sets itself up.
-- Closing the window is enough; the background part quits by itself 20 minutes later. After an update to the uploader, just open the app again; it restarts itself with the new version.
-- Keep the app inside this folder; that's how it finds the photos. If something goes wrong, details are in `~/Library/Logs/whatwesee-studio.log`.
-- **publish** saves every change in this folder to GitHub (photos, and anything else edited here), not just the photos.
+| To | Do this |
+|---|---|
+| Change a photo's albums | edit the tags under it, or select several photos and use the bar that appears |
+| Reorder photos | drag them, in "all" or inside one album; or use "sort by date taken" |
+| Change a date | click it. Film scans often carry the scan date, or none |
+| Rename or reorder albums | the albums list on the left |
+| Merge two albums | rename one to the other's name |
+| Write a note above an album | pick the album under "photos" |
+| Choose landing page photos | tag them "cover", or "phone cover" for vertical photos on phones |
+| Take a photo off the site but keep it | **hide**, then publish |
+| Delete a photo | **delete**, then publish. A copy is kept in `staging/deleted/`; to bring it back, drop that file on the window |
 
-## Good to know
+## Changing the site itself
 
-- Only the resized copies in `src/photos/` are published. `inbox/` is ignored by git.
-- The studio's full library (including hidden photos, dates, and duplicate fingerprints) is `staging/library.json`, on this Mac only. `src/photos.json` is the public part the site reads. Hidden photos' files live in `staging/` too. Neither goes to GitHub, so back up `staging/` if you hide photos you care about.
-- `npm run build` tidies the library (drops entries whose image is gone, adds `.jpg` files put in `src/photos/` by hand).
-- HEIC and RAW files can't be read; export them as JPEG first.
+Open the file in any text editor, save, look at http://localhost:8091 while the studio is open, then press **publish**.
 
-## Behind the scenes (only if you're changing the code)
+| To change | Edit |
+|---|---|
+| Name, email, links, page title | `src/index.html` (the title is also in `src/404.html` and near the top of `src/app.js`) |
+| Your bio | `src/index.html`, inside `about-text`. The about page and its link stay hidden until there's text there |
+| Which albums count as places (first column) | the `PLACES` list near the top of `src/app.js` |
+| Colours, type, spacing | `src/styles.css` (the main settings are at the top) |
+| How the gallery and photo viewer behave | `src/app.js` |
+| The picture shown when someone shares a link | replace `src/og.jpg` (1200x630), or delete it and the next upload makes a new one |
+| Short names for albums ("sf" goes to "san francisco") | `SHORT_NAMES` near the top of `scripts/library.mjs` |
+| Size of the web copies (new uploads only) | `FULL` and `THUMB` near the top of `scripts/library.mjs` |
 
-- The app runs `scripts/serve.mjs` (the same as `npm run serve`): site preview at http://localhost:8091, uploader at http://localhost:8091/admin/.
-- The old drop folder still works: photos in `inbox/` (no tags) or `inbox/<name>/` (tagged `<name>`), then `npm run build` and `npm run ship`.
-- `npm run build -- --force` regenerates every image from `inbox/` (for example after changing the sizes in `scripts/library.mjs`).
+**Publish sends every change in this folder to GitHub, where anyone can see it**, not just photos. Don't keep private files here
+(except in `staging/` and `inbox/`, which never leave this computer).
 
-## Layout
+## What's in this folder
 
 ```
-whatwesee studio.app the uploader app (a small launcher for scripts/serve.mjs)
-scripts/serve.mjs    local server: site preview + upload page + its API
-scripts/admin/       the upload page (not published)
-scripts/library.mjs  resizing, dates, duplicates, hide/show, the library files; shared by serve and build
-scripts/build.mjs    inbox/ -> site, and tidy-up
-scripts/watch.mjs    watch inbox/
-src/                 the published site
-  index.html styles.css app.js
-  photos.json        photos, tags, albums
-  photos/            web-sized copies (+ thumbs/)
-inbox/               optional drop folder for originals (local only)
-staging/             hidden photos + the full library (local only)
-.github/workflows/pages.yml  deploys src/ to GitHub Pages
+whatwesee studio.app   opens the uploader; keep it in this folder
+src/                   the website, exactly as published
+  photos.json          the list of photos and albums
+  photos/              web copies (thumbs/ has the small ones)
+scripts/               the uploader
+  serve.mjs            the server behind it, on this computer only
+  library.mjs          resizing, dates, duplicates, albums, publishing
+  admin/               the uploader's page
+staging/               hidden and deleted photos, and the studio's own list (this computer only)
+inbox/                 originals from the old way of adding photos; the uploader doesn't use it
+.github/workflows/     tells GitHub to put src/ online after each publish
 ```
 
-One-time setup on GitHub: repository Settings → Pages → Source: "GitHub Actions".
+## If something goes wrong
+
+**The app won't open.** Right-click it, choose Open, then Open again. If macOS asks about using this folder, choose Allow.
+It needs Node.js (https://nodejs.org). Details of any error are in `~/Library/Logs/whatwesee-studio.log`.
+
+**Published, but the site hasn't changed.** Check https://github.com/strangesongs/whatwesee/actions. A red mark means it failed;
+open it and press "Re-run jobs".
+
+**Publishing fails** because GitHub has different changes. This happens when another copy of this folder published first.
+Use one copy for publishing. To keep this folder's version where the two disagree, open Terminal and run:
+
+```
+cd ~/programming/whatwesee
+git pull --rebase -X theirs
+git push
+```
+
+**Undo something already published.** Every publish is saved at https://github.com/strangesongs/whatwesee/commits/main.
+
+## Moving to a new computer
+
+Copy this whole folder, including `staging/`. Install Node.js, sign in to GitHub (GitHub Desktop is the easy way), and open the app.
+It sets itself up the first time. A fresh download from GitHub works too, but has no hidden or deleted photos.
+
+## Hosting and domains
+
+- GitHub Pages. In the repository's Settings > Pages, Source is "GitHub Actions". The repository has to stay public on the free plan.
+- whatweseeiswhatweare.com is registered with Cloudflare DNS: A records to 185.199.108.153 through 185.199.111.153, `www` as a CNAME to
+  strangesongs.github.io, all "DNS only". wearewhatwesee.com forwards to it with a Cloudflare redirect rule.
+- Keep the `_github-pages-challenge` TXT records on both domains.
+- GitHub's limit is about 1 GB for the site, which is well over 1,000 photos.

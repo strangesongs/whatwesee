@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import {
     SRC, STAGING, IMAGE, UNSUPPORTED, HEIC, canReadHeic, heicToJpeg,
     withLibrary, readLibrary, resolveTags, makeWebCopies, uniqueName, ensureShareImage,
-    inspect, findDuplicate, setHidden, removePhotos, sortByDate, mergeAlbums, backfill,
+    inspect, findDuplicate, setHidden, removePhotos, sortByDate, mergeAlbums, addFingerprints,
     hasUnpublished, publish, cleanNote,
 } from './library.mjs';
 
@@ -126,7 +126,6 @@ const routes = {
             try {
                 size = await makeWebCopies(body, file, { hidden });
             } catch (err) {
-                await removePhotos({ photos: [{ file, hidden }] }, [file]);
                 throw new HttpError(422, `couldn't read this image (${String(err.message).split('\n')[0]})`);
             }
             const photo = { file, ...size, tags: resolveTags(lib, tags) };
@@ -159,7 +158,7 @@ const routes = {
         const body = await readJson(req);
         return withLibrary((lib) => {
             const add = resolveTags(lib, list(body.add));
-            const remove = new Set(list(body.remove));
+            const remove = new Set(resolveTags(lib, list(body.remove)));
             for (const file of list(body.files)) {
                 const p = findPhoto(lib, file);
                 p.tags = [...new Set([...p.tags.filter((t) => !remove.has(t)), ...add])];
@@ -179,7 +178,7 @@ const routes = {
         return lib;
     },
 
-    // { files }: take photos off the site and out of the studio
+    // { files }: take photos off the site and out of the studio (a copy goes to staging/deleted/)
     'POST /api/delete': async (req) => {
         const { files } = await readJson(req);
         return withLibrary(async (lib) => {
@@ -367,14 +366,9 @@ process.on('uncaughtException', (err) => {
     process.exit(1);
 });
 
-// moves an old folder-per-album layout over to tags before anything reads photos.json
-await readLibrary().catch((err) => console.error(`couldn't read src/photos.json: ${err.message}`));
-
 server.listen(PORT, '127.0.0.1', () => {
     console.log(`${new Date().toISOString()} started`);
-    backfill()
-        .then((n) => n && console.log(`filled in dates/fingerprints for ${n} photo(s)`))
-        .catch((err) => console.error(`backfill: ${err.message}`));
+    addFingerprints().catch((err) => console.error(`couldn't read the photo list: ${err.message}`));
     console.log(`site:          http://localhost:${PORT}`);
     console.log(`upload & tag:  http://localhost:${PORT}/admin/`);
     console.log('(Ctrl+C to stop)');

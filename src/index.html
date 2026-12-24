@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>what we see is what we are — j cretella</title>
     <meta name="description" content="Photography by j cretella.">
-    <meta name="theme-color" content="#fbfaf8">
+    <meta name="theme-color" content="#e8e8e8">
     <meta property="og:title" content="what we see is what we are — j cretella">
     <meta property="og:description" content="Photography by j cretella.">
     <meta property="og:type" content="website">
@@ -27,7 +27,10 @@
     <div class="layout">
         <aside class="side">
             <h1 class="wordmark"><a href="./">what we see is what we are</a></h1>
-            <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="album-nav">albums</button>
+            <div class="menu">
+                <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="album-nav">albums</button>
+                <a id="about-link" href="#about" hidden>about</a>
+            </div>
             <nav id="album-nav" class="album-nav" aria-label="Albums" hidden></nav>
             <div class="contact" id="contact">
                 <span id="copyright">© 2026 j cretella</span>
@@ -39,9 +42,17 @@
         <main>
             <p id="status" class="status" aria-live="polite">loading…</p>
             <figure id="cover" class="cover" hidden></figure>
-            <div id="album-head" class="album-head" hidden><span id="album-title"></span></div>
             <div id="album-note" class="album-note" hidden></div>
             <div id="gallery" class="gallery" aria-label="Photos"></div>
+
+            <!-- The about page. Write each paragraph between <p> and </p> inside about-text.
+                 While about-text is empty, the page and the "about" link stay hidden.
+                 For a picture, put a file in src/ and add this line above about-text:
+                 <img src="about.jpg" alt="describe the picture"> -->
+            <section id="about" class="about" aria-label="About" hidden>
+                <div id="about-text" class="about-text">
+                </div>
+            </section>
         </main>
     </div>
 
@@ -53,8 +64,8 @@
                 <nav id="lb-tags" class="lb-tags" aria-label="Albums this photo is in"></nav>
             </span>
             <span class="lb-steps">
-                <button id="lb-prev" type="button">&larr; prev</button>
-                <button id="lb-next" type="button">next &rarr;</button>
+                <button id="lb-prev" type="button">previous</button>
+                <button id="lb-next" type="button">next</button>
             </span>
         </div>
         <div class="lb-stage">

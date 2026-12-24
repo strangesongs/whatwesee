@@ -1,9 +1,9 @@
-// The photo library: shared by build.mjs (inbox/ -> site) and serve.mjs (the
-// uploader, opened by "whatwesee studio.app").
+// The photo library: everything serve.mjs (the uploader) does to photos and the photo list.
 //
 //   src/photos/<name>.jpg          3200px web copy of a photo on the site (metadata/GPS stripped)
 //   src/photos/thumbs/<name>.jpg   800px grid copy
 //   staging/<name>.jpg (+ thumbs/) hidden photos: in the studio, not on the site, not in git
+//   staging/deleted/               photos deleted in the studio, kept in case you want one back
 //   staging/library.json           the full library (what the studio works from; not in git)
 //   src/photos.json                the public part of it, which the site reads
 //
@@ -23,17 +23,25 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SRC = path.join(ROOT, 'src');
-export const INBOX = path.join(ROOT, 'inbox');
-export const PHOTOS = path.join(SRC, 'photos');
-export const THUMBS = path.join(PHOTOS, 'thumbs');
-export const MANIFEST = path.join(SRC, 'photos.json');
+const PHOTOS = path.join(SRC, 'photos');
+const MANIFEST = path.join(SRC, 'photos.json');
 export const STAGING = path.join(ROOT, 'staging');
+const DELETED = path.join(STAGING, 'deleted');
 const LOCAL = path.join(STAGING, 'library.json');
 
 const FULL = 3200; // long edge of the viewer image (sharp on big high-resolution screens; never enlarged)
 const THUMB = 800; // long edge of the grid image
+
+// Typing the name on the left gives the album on the right, so an album isn't made twice.
+// Add a line for any other short name you use (left side in lower case).
+const SHORT_NAMES = {
+    'sf': 'san francisco',
+    'la': 'los angeles',
+    'new york': 'nyc',
+    'new york city': 'nyc',
+};
 
 export const IMAGE = /\.(jpe?g|png|webp|tiff?|gif|avif)$/i;
 export const UNSUPPORTED = /\.(heic|heif|raw|cr2|cr3|nef|arw|dng|psd)$/i;
@@ -41,19 +49,15 @@ export const UNSUPPORTED = /\.(heic|heif|raw|cr2|cr3|nef|arw|dng|psd)$/i;
 // turned into a JPEG first (EXIF, including the date taken, comes along).
 export const HEIC = /\.(heic|heif)$/i;
 export const canReadHeic = process.platform === 'darwin';
-export const readable = (name) => IMAGE.test(name) || (canReadHeic && HEIC.test(name));
 
 const execFileP = promisify(execFile);
 
-// HEIC file path or buffer -> JPEG buffer.
+// HEIC buffer -> JPEG buffer.
 export async function heicToJpeg(input) {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whatwesee-heic-'));
     try {
-        let src = input;
-        if (Buffer.isBuffer(input)) {
-            src = path.join(dir, 'in.heic');
-            await fs.writeFile(src, input);
-        }
+        const src = path.join(dir, 'in.heic');
+        await fs.writeFile(src, input);
         const out = path.join(dir, 'out.jpg');
         await execFileP('/usr/bin/sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '95', src, '--out', out]);
         return await fs.readFile(out);
@@ -64,9 +68,7 @@ export async function heicToJpeg(input) {
     }
 }
 
-export const collator = new Intl.Collator('en', { numeric: true });
-
-export const slugify = (s) =>
+const slugify = (s) =>
     String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 const exists = (p) => fs.stat(p).then(() => true, () => false);
@@ -81,9 +83,9 @@ async function loadSharp() {
 
 /* Where a photo's files are */
 
-export const dirOf = (p) => (p.hidden ? STAGING : PHOTOS);
-export const fullPath = (p) => path.join(dirOf(p), p.file);
-export const thumbPath = (p) => path.join(dirOf(p), 'thumbs', p.file);
+const dirOf = (p) => (p.hidden ? STAGING : PHOTOS);
+const fullPath = (p) => path.join(dirOf(p), p.file);
+const thumbPath = (p) => path.join(dirOf(p), 'thumbs', p.file);
 
 /* Images */
 
@@ -91,7 +93,7 @@ export const thumbPath = (p) => path.join(dirOf(p), 'thumbs', p.file);
 // HEICs, Adobe RGB from some scanners)? Profiles name themselves inconsistently, so read
 // the red primary instead: its X value (the rXYZ tag) is 0.436 for sRGB, 0.515 for
 // Display P3 and 0.610 for Adobe RGB. Profiles without one (gray, CMYK) count as not wide.
-export function isWideGamut(icc) {
+function isWideGamut(icc) {
     if (!icc || icc.length < 132) return false;
     const tags = icc.readUInt32BE(128);
     for (let i = 0; i < tags && 132 + i * 12 + 12 <= icc.length; i++) {
@@ -104,7 +106,7 @@ export function isWideGamut(icc) {
     return false;
 }
 
-// Makes the 3200px and 800px copies of `input` (a path or a Buffer) as <name>,
+// Makes the 3200px and 800px copies of `input` (the image file's bytes) as <name>,
 // in src/photos/ or (hidden) staging/.
 export async function makeWebCopies(input, name, { hidden = false } = {}) {
     const sharp = await loadSharp();
@@ -124,22 +126,14 @@ export async function makeWebCopies(input, name, { hidden = false } = {}) {
         if (wide) img.withIccProfile('p3');
         return img.jpeg({ quality, mozjpeg: true }).toFile(dest);
     };
-    const info = await make(FULL, fullPath(p), 82);
-    await make(THUMB, thumbPath(p), 78);
-    return { w: info.width, h: info.height };
-}
-
-// Size of a web copy already in src/photos/ (makes its thumb if missing).
-export async function describe(name) {
-    const sharp = await loadSharp();
-    const full = path.join(PHOTOS, name);
-    const thumb = path.join(THUMBS, name);
-    if (!(await exists(thumb))) {
-        await fs.mkdir(THUMBS, { recursive: true });
-        await sharp(full).resize({ width: THUMB, height: THUMB, fit: 'inside' }).jpeg({ quality: 78, mozjpeg: true }).toFile(thumb);
+    try {
+        const info = await make(FULL, fullPath(p), 82);
+        await make(THUMB, thumbPath(p), 78);
+        return { w: info.width, h: info.height };
+    } catch (err) {
+        await fs.rm(fullPath(p), { force: true }); // don't leave half a photo behind
+        throw err;
     }
-    const m = await sharp(full).metadata();
-    return { w: m.width, h: m.height };
 }
 
 // A file name not used yet: sunset.jpg, sunset-2.jpg, ...
@@ -175,25 +169,8 @@ export async function ensureShareImage(lib) {
 
 /* When a photo was taken: EXIF DateTimeOriginal (or CreateDate, or DateTime) */
 
-// The EXIF block of a JPEG, read straight from the bytes (no image library needed).
-export function jpegExif(buf) {
-    if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
-    let i = 2;
-    while (i + 4 <= buf.length) {
-        if (buf[i] !== 0xff) return null;
-        const marker = buf[i + 1];
-        if (marker === 0xda || marker === 0xd9) return null; // image data starts: no EXIF
-        const len = buf.readUInt16BE(i + 2);
-        if (marker === 0xe1 && buf.toString('latin1', i + 4, i + 10) === 'Exif\0\0') {
-            return buf.subarray(i + 10, i + 2 + len);
-        }
-        i += 2 + len;
-    }
-    return null;
-}
-
 // "2024:05:03 19:50:22" from a TIFF/EXIF block -> "2024-05-03T19:50:22"
-export function exifDate(block) {
+function exifDate(block) {
     if (!block || block.length < 8) return null;
     let tiff = block;
     if (tiff.toString('latin1', 0, 6) === 'Exif\0\0') tiff = tiff.subarray(6);
@@ -234,24 +211,19 @@ export function exifDate(block) {
     }
 }
 
-// Capture date + duplicate fingerprint of an original (path or Buffer).
-export async function inspect(input) {
-    const out = { date: null, dhash: null };
-    const buf = Buffer.isBuffer(input) ? input : await fs.readFile(input);
-    out.date = exifDate(jpegExif(buf));
+// Capture date + duplicate fingerprint of an uploaded photo. Either can come back empty.
+export async function inspect(buf) {
     try {
         const sharp = await loadSharp();
-        if (!out.date) out.date = exifDate((await sharp(buf).metadata()).exif);
-        out.dhash = await dhash(buf);
+        return { date: exifDate((await sharp(buf).metadata()).exif), dhash: await dhash(buf) };
     } catch {
-        // no image library (or unreadable): leave what we have
+        return { date: null, dhash: null }; // unreadable: makeWebCopies reports it
     }
-    return out;
 }
 
 /* Duplicates: a 64-bit "difference hash" survives resizing and re-saving */
 
-export async function dhash(input) {
+async function dhash(input) {
     const sharp = await loadSharp();
     const px = await sharp(input, { failOn: 'none' }).rotate().greyscale()
         .resize(9, 8, { fit: 'fill' }).raw().toBuffer();
@@ -284,8 +256,9 @@ export function findDuplicate(lib, hash) {
 export function resolveTags(lib, texts = []) {
     const out = [];
     for (const raw of texts) {
-        const text = String(raw).trim().replace(/\s+/g, ' ');
-        if (!text) continue;
+        const typed = String(raw).trim().replace(/\s+/g, ' ');
+        if (!typed) continue;
+        const text = SHORT_NAMES[typed.toLowerCase()] || typed;
         const lower = text.toLowerCase();
         let album =
             lib.albums.find((a) => a.slug === text) ||
@@ -326,7 +299,7 @@ function syncAlbums(lib) {
 
 // Photos in an album, in that album's own order. Photos not placed yet (newly
 // tagged) come first, newest first; same rule as src/app.js and the upload page.
-export function albumPhotos(lib, slug) {
+function albumPhotos(lib, slug) {
     const album = lib.albums.find((a) => a.slug === slug);
     const tagged = lib.photos.filter((p) => p.tags.includes(slug));
     if (!album?.order) return tagged;
@@ -377,11 +350,16 @@ export async function setHidden(lib, files, hidden) {
     }
 }
 
+// Takes photos out of the studio and off the site. The full-size copy is kept in
+// staging/deleted/: drop it on the upload page to bring the photo back.
 export async function removePhotos(lib, files) {
+    await fs.mkdir(DELETED, { recursive: true });
     for (const file of files) {
         const p = lib.photos.find((x) => x.file === file);
         if (!p) continue;
-        await fs.rm(fullPath(p), { force: true });
+        await fs.rename(fullPath(p), path.join(DELETED, `${Date.now()}-${p.file}`)).catch((err) => {
+            if (err.code !== 'ENOENT') throw err; // already gone is fine
+        });
         await fs.rm(thumbPath(p), { force: true });
         lib.photos = lib.photos.filter((x) => x !== p);
     }
@@ -417,7 +395,7 @@ function normalize(data) {
 }
 
 // An album's note: plain text shown above its photos. Blank line = new paragraph.
-export const NOTE_MAX = 4000;
+const NOTE_MAX = 4000;
 export function cleanNote(v) {
     if (typeof v !== 'string') return '';
     return v.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, NOTE_MAX);
@@ -443,9 +421,6 @@ async function readJsonFile(file, label) {
 
 export async function readLibrary() {
     const pub = await readJsonFile(MANIFEST, 'src/photos.json');
-    if (pub && Array.isArray(pub.albums) && pub.albums.some((a) => a && Array.isArray(a.photos))) {
-        return migrateFolders(pub);
-    }
     const local = await readJsonFile(LOCAL, 'staging/library.json');
     if (!local) return normalize(pub || {});
     if (!pub || (await mtime(LOCAL)) >= (await mtime(MANIFEST))) return normalize(local);
@@ -476,11 +451,13 @@ async function writeIfChanged(file, text) {
     const prev = await fs.readFile(file, 'utf8').catch(() => '');
     if (text === prev) return false;
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, text);
+    // write beside it, then swap: a crash halfway can't leave a broken list
+    await fs.writeFile(`${file}.tmp`, text);
+    await fs.rename(`${file}.tmp`, file);
     return true;
 }
 
-export async function writeLibrary(lib) {
+async function writeLibrary(lib) {
     syncAlbums(lib);
     const shown = lib.photos.filter((p) => !p.hidden);
     const onSite = new Set(shown.map((p) => p.file));
@@ -503,92 +480,32 @@ export async function writeLibrary(lib) {
     return a || b;
 }
 
-// Runs fn(lib) and saves the result, one change at a time.
-let chain = Promise.resolve();
-export function withLibrary(fn) {
-    const run = chain.then(async () => {
-        const lib = await readLibrary();
-        const result = await fn(lib);
-        await writeLibrary(lib);
-        return result === undefined ? lib : result;
-    });
-    chain = run.catch(() => {});
+// Changes and publishing wait their turn, so two never overlap.
+let queue = Promise.resolve();
+function inTurn(fn) {
+    const run = queue.then(fn);
+    queue = run.catch(() => {});
     return run;
 }
 
-// Fills in what older photos are missing: the duplicate fingerprint (from the web
-// copy) and the date taken (from the original in inbox/, if it's there).
-export async function backfill() {
-    const originals = new Map();
-    const scan = async (dir, prefix) => {
-        for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
-            if (e.isFile() && readable(e.name)) {
-                originals.set(`${prefix}${slugify(path.parse(e.name).name) || 'photo'}.jpg`, path.join(dir, e.name));
-            } else if (e.isDirectory() && !prefix && !e.name.startsWith('.') && !e.name.startsWith('_')) {
-                await scan(path.join(dir, e.name), `${slugify(e.name)}-`);
-            }
-        }
-    };
-    await scan(INBOX, '');
-
-    let filled = 0;
-    await withLibrary(async (lib) => {
-        for (const p of lib.photos) {
-            if (!p.date && originals.has(p.file)) {
-                const original = originals.get(p.file);
-                const { date } = await inspect(HEIC.test(original) ? await heicToJpeg(original) : original).catch(() => ({}));
-                if (date) {
-                    p.date = date;
-                    filled++;
-                }
-            }
-            if (!p.dhash) {
-                try {
-                    p.dhash = await dhash(fullPath(p));
-                    filled++;
-                } catch {
-                    // no image library here; try again next time
-                }
-            }
-        }
-    });
-    return filled;
-}
-
-// The site used to have one folder per album (src/photos/<album>/...).
-// Move those photos into the flat layout, tagged with their old album.
-async function migrateFolders(old) {
-    const lib = { albums: [], photos: [] };
-    await fs.mkdir(THUMBS, { recursive: true });
-    for (const album of old.albums) {
-        const tagged = album.slug !== '_loose';
-        if (tagged) lib.albums.push({ slug: album.slug, title: album.title || album.slug });
-        const dir = path.join(PHOTOS, album.slug);
-        for (const p of album.photos || []) {
-            const from = path.join(dir, p.file);
-            if (!(await exists(from))) continue;
-            const base = path.parse(p.file).name;
-            const name = await uniqueName(lib, tagged ? `${album.slug}-${base}` : base);
-            await fs.rename(from, path.join(PHOTOS, name));
-            await fs.rename(path.join(dir, 'thumbs', p.file), path.join(THUMBS, name)).catch(() => {});
-            lib.photos.push({ file: name, w: p.w, h: p.h, tags: tagged ? [album.slug] : [] });
-        }
-        // tidy the old folder if the system lets us
-        await fs.rm(path.join(dir, 'album.json'), { force: true }).catch(() => {});
-        await fs.rm(path.join(dir, '.DS_Store'), { force: true }).catch(() => {});
-        await fs.rmdir(path.join(dir, 'thumbs')).catch(() => {});
-        await fs.rmdir(dir).catch(() => {});
-    }
-    await fs.rm(path.join(PHOTOS, 'order.json'), { force: true }).catch(() => {});
+// Runs fn(lib) on the library, saves it, and returns it.
+export const withLibrary = (fn) => inTurn(async () => {
+    const lib = await readLibrary();
+    await fn(lib);
     await writeLibrary(lib);
-    console.log(`moved ${lib.photos.length} photos from album folders to tags`);
     return lib;
-}
+});
+
+// Fills in missing duplicate fingerprints. They're only stored on this computer, so a
+// fresh copy of the project starts without them.
+export const addFingerprints = () => withLibrary(async (lib) => {
+    for (const p of lib.photos) p.dhash ??= await dhash(fullPath(p)).catch(() => undefined);
+});
 
 /* Publishing */
 
 const git = (args) =>
-    promisify(execFile)('git', args, { cwd: ROOT, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    execFileP('git', args, { cwd: ROOT, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
 
 // True when there are changes not on GitHub yet (photos, and anything else in the project).
 export async function hasUnpublished() {
@@ -603,18 +520,20 @@ export async function hasUnpublished() {
 }
 
 // Commits everything that changed (photos, and any other edits; .gitignore'd files,
-// like staging/, stay out) and pushes. GitHub Pages redeploys when src/ changed.
-export async function publish() {
+// like staging/, stay out), brings in anything newer from GitHub (say, a publish from
+// another copy of this folder), and pushes. GitHub Pages redeploys when src/ changed.
+export const publish = () => inTurn(async () => {
+    if (!(await hasUnpublished())) return 'nothing new to publish';
     await git(['add', '-A']);
-    let staged = true;
+    const { stdout: staged } = await git(['diff', '--cached', '--name-only']);
+    if (staged.trim()) await git(['commit', '-m', 'update photos']);
     try {
-        await git(['diff', '--cached', '--quiet']);
-        staged = false;
-    } catch {
-        // there are staged changes
+        await git(['pull', '--rebase']);
+    } catch (err) {
+        const clash = await git(['rebase', '--abort']).then(() => true, () => false);
+        if (!clash) throw err; // no internet, not signed in, ...
+        throw new Error('GitHub has different changes to the same lines, probably published from another copy of this folder. Nothing was lost or published; see "If publishing fails" in README.md');
     }
-    if (staged) await git(['commit', '-m', 'update photos']);
-    else if (!(await hasUnpublished())) return 'nothing new to publish';
     await git(['push']);
     return 'published — the live site updates in a minute or two';
-}
+});

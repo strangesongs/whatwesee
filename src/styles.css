@@ -9,13 +9,13 @@
 }
 
 :root {
-    --paper: #fbfaf8;
-    --ink: #111;
-    --muted: #6a6862;
-    --placeholder: #ecebe6;
-    --side: 264px;
-    --gap: 16px;
-    --row: 290px; /* target row height of the photo grid (bigger on large screens, below) */
+    --paper: #e8e8e8;
+    --ink: #000;
+    --muted: #505050;
+    --placeholder: #d9d9d9;
+    --side: 312px;
+    --gap: 6px;
+    --row: 340px; /* target row height of the photo grid (bigger on large screens, below) */
     --font: "Archivo", system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
 }
 
@@ -28,8 +28,8 @@ body {
     background: var(--paper);
     color: var(--ink);
     font-family: var(--font);
-    font-size: 13px;
-    line-height: 1.6;
+    font-size: 15px;
+    line-height: 1.4;
     -webkit-font-smoothing: antialiased;
 }
 
@@ -59,30 +59,39 @@ button:focus-visible {
     top: 0;
     max-height: 100vh;
     overflow-y: auto;
-    padding: 48px 36px;
+    padding: 24px;
     display: flex;
     flex-direction: column;
-    gap: 56px;
 }
 
 main {
     flex: 999 1 560px;
     min-width: 0;
-    padding: 48px 48px 72px 12px;
+    padding: 24px 24px 24px 0;
 }
 
 .wordmark {
-    margin: 0;
-    font-weight: 600;
-    font-stretch: 112%;
-    font-size: 15px;
-    line-height: 1.25;
-    letter-spacing: -0.015em;
-    text-wrap: balance;
+    margin: 0 0 40px;
+    font-weight: 500;
+    font-size: 38px;
+    line-height: 1.02;
+    letter-spacing: -0.02em;
 }
 
+.menu {
+    margin-bottom: 4px;
+}
+
+.menu a[hidden],
 .album-nav[hidden] {
     display: none;
+}
+
+/* two columns: places, then everything else (PLACES in app.js) */
+.album-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
 }
 
 .album-nav ul {
@@ -91,33 +100,61 @@ main {
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 4px;
 }
 
-.album-nav a {
+.side a:hover {
     color: var(--muted);
-    transition: color 120ms ease;
 }
 
-.album-nav a:hover {
-    color: var(--ink);
-}
-
-.album-nav .is-active {
-    color: var(--ink);
-    font-weight: 500;
+/* where you are */
+.menu [aria-current],
+.nav-toggle.is-current,
+.album-nav [aria-current] {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
 }
 
 .contact {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    font-size: 12px;
-    color: var(--muted);
+    gap: 4px;
+    margin-top: 40px;
 }
 
-.contact a:hover {
-    color: var(--ink);
+/* About page: optional picture beside the text (index.html) */
+.about {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    font-size: 20px;
+}
+
+.about[hidden] {
+    display: none;
+}
+
+.about img {
+    flex: 1 1 320px;
+    min-width: 0;
+    max-width: 440px;
+    height: auto;
+    align-self: flex-start;
+}
+
+.about-text {
+    flex: 1 1 320px;
+    max-width: 460px;
+}
+
+.about-text p {
+    margin: 0 0 1em;
+}
+
+.about-text a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
 .status {
@@ -156,19 +193,12 @@ main {
     display: block;
     width: 100%;
     height: auto;
-    transition: opacity 600ms ease;
 }
 
-/* An album's note (from the studio), above its photos. Fades in like the photos. */
+/* An album's note (from the studio), above its photos. */
 .album-note {
     max-width: 34em;
-    margin: 0 0 40px;
-    opacity: 0;
-    transition: opacity 600ms ease;
-}
-
-.album-note.is-loaded {
-    opacity: 1;
+    margin: 0 0 10px;
 }
 
 .album-note[hidden] {
@@ -185,36 +215,14 @@ main {
 
 .album-note a {
     text-decoration: underline;
-    text-decoration-color: rgba(17, 17, 17, 0.3);
     text-underline-offset: 3px;
 }
 
-.album-note a:hover {
-    text-decoration-color: currentColor;
-}
-
-/* fade each photo in as it finishes loading (class added by app.js) */
-img.fade {
-    opacity: 0;
-}
-
-img.fade.is-loaded {
-    opacity: 1;
-}
-
-.tile:hover img.is-loaded,
-.tile:hover img:not(.fade) {
-    opacity: 0.9;
-    transition-duration: 150ms;
-}
-
-/* Landing page: one cover photo where the grid would be, hung like a print.
-   Photo + caption fit in the window with the same 48px margin above and below
-   (136px = 48 top + ~40 caption + 48 bottom; --ar is its aspect ratio), and it's
-   centred in the column so spare width becomes even margins on both sides. */
+/* Landing page: one cover photo where the grid would be. Photo + caption fit in the window
+   (80px = 24 top + ~32 caption + 24 bottom; --ar is the photo's aspect ratio). */
 .cover {
-    margin: 0 auto;
-    width: min(100%, calc((100vh - 136px) * var(--ar, 1.5)));
+    margin: 0;
+    width: min(100%, calc((100vh - 80px) * var(--ar, 1.5)));
 }
 
 .cover[hidden] {
@@ -234,7 +242,6 @@ img.fade.is-loaded {
     display: block;
     width: 100%;
     height: auto;
-    transition: opacity 600ms ease;
 }
 
 .cover-meta {
@@ -242,10 +249,7 @@ img.fade.is-loaded {
     justify-content: space-between;
     align-items: baseline;
     gap: 1rem;
-    padding-top: 16px;
-    text-transform: uppercase;
-    letter-spacing: 0.16em;
-    font-size: 11px;
+    padding-top: 8px;
 }
 
 .cover-tags {
@@ -286,7 +290,7 @@ img.fade.is-loaded {
     z-index: 20;
     display: flex;
     flex-direction: column;
-    padding: 28px 40px 40px;
+    padding: 14px 24px 24px;
     background: var(--paper);
 }
 
@@ -300,10 +304,7 @@ img.fade.is-loaded {
     justify-content: space-between;
     align-items: center;
     gap: 1rem;
-    padding-bottom: 20px;
-    text-transform: uppercase;
-    letter-spacing: 0.16em;
-    font-size: 11px;
+    padding-bottom: 14px;
 }
 
 .lb-bar button {
@@ -311,8 +312,6 @@ img.fade.is-loaded {
     border: none;
     background: none;
     font: inherit;
-    letter-spacing: inherit;
-    text-transform: inherit;
     color: var(--ink);
     cursor: pointer;
     transition: color 120ms ease;
@@ -323,7 +322,7 @@ img.fade.is-loaded {
 }
 
 .lb-bar button:disabled {
-    color: #b8b6af;
+    color: #999;
     cursor: default;
 }
 
@@ -481,9 +480,6 @@ html.pv-open body {
     align-items: center;
     padding-left: 16px;
     padding-right: 16px;
-    text-transform: uppercase;
-    letter-spacing: 0.16em;
-    font-size: 11px;
     transition: opacity 200ms ease;
 }
 
@@ -501,8 +497,6 @@ html.pv-open body {
     background: none;
     color: #fff;
     font: inherit;
-    letter-spacing: inherit;
-    text-transform: inherit;
     cursor: pointer;
 }
 
@@ -547,37 +541,35 @@ html.pv-open body {
     pointer-events: none;
 }
 
-/* phone-only header parts */
-.nav-toggle,
-.album-head {
+/* phone-only: the button that opens the album list */
+.nav-toggle {
     display: none;
 }
 
 /* Large screens: taller grid rows so photos aren't postage stamps on a wide monitor */
 @media (min-width: 1600px) {
     :root {
-        --row: 380px;
+        --row: 420px;
     }
 }
 
 @media (min-width: 2200px) {
     :root {
-        --row: 460px;
+        --row: 500px;
     }
 }
 
-/* Narrow screens (phones): one-line header (wordmark + "albums" menu), the album's name above
-   its photos, a 2-column grid (app.js puts each photo in the shorter column), contact below.
+/* Narrow screens (phones): title on the left, "albums" and "about" on the right, photos edge to
+   edge in a 2-column grid (app.js puts each photo in the shorter column), contact below.
    Photos open in the phone viewer above. */
 @media (max-width: 860px) {
     :root {
-        --gap: 6px;
+        --gap: 2px;
     }
 
     /* short pages (the cover) stay packed at the top instead of spreading out */
     .layout {
         align-content: flex-start;
-        align-items: baseline;
     }
 
     .side {
@@ -586,33 +578,44 @@ html.pv-open body {
 
     .wordmark {
         order: 1;
-        flex: 1 1 auto;
-        min-width: 0;
-        padding: 18px 0 10px 16px;
+        flex: 1 1 0;
+        margin: 0;
+        padding: 12px 0 12px 10px;
+        font-size: 26px;
     }
 
-    .nav-toggle {
+    .wordmark a {
         display: block;
+        max-width: 7.5em; /* breaks after "is" */
+    }
+
+    .menu {
         order: 2;
-        flex: none;
-        min-height: 44px;
-        padding: 18px 16px 10px;
+        margin: 0;
+        padding: 0 10px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+    }
+
+    .nav-toggle,
+    .menu a:not([hidden]) {
+        display: flex;
+        align-items: center;
+        min-height: 40px;
+        padding: 0;
         border: 0;
         background: none;
         font: inherit;
-        color: var(--muted);
+        color: inherit;
         cursor: pointer;
-    }
-
-    .nav-toggle[aria-expanded="true"] {
-        color: var(--ink);
     }
 
     /* the album list opens under the header when "albums" is tapped */
     .album-nav {
         order: 3;
         flex: 1 1 100%;
-        padding: 0 16px 10px;
+        padding: 0 10px 12px;
     }
 
     .layout:not(.nav-open) .album-nav {
@@ -620,38 +623,40 @@ html.pv-open body {
     }
 
     .album-nav ul {
-        flex-direction: row;
-        flex-wrap: wrap;
-        gap: 0 22px;
+        gap: 0;
     }
 
-    /* comfortable touch targets (~44px tall) */
-    .album-nav a,
-    .album-nav .is-active {
-        display: inline-block;
-        padding: 12px 0;
+    .album-nav a {
+        display: block;
+        padding: 10px 0;
     }
 
     main {
         order: 4;
         flex: 1 1 100%;
-        padding: 0 16px;
+        padding: 0;
     }
 
-    .album-head {
-        display: flex;
-        padding: 6px 0 14px;
-        text-transform: uppercase;
-        letter-spacing: 0.16em;
-        font-size: 11px;
-    }
-
-    .album-head[hidden] {
-        display: none;
-    }
-
+    .status,
     .album-note {
-        margin-bottom: 24px;
+        margin: 0;
+        padding: 0 10px 8px;
+    }
+
+    .about {
+        gap: 14px;
+        font-size: 17px;
+    }
+
+    .about img {
+        flex: 1 1 100%;
+        width: 100%;
+        max-width: none;
+    }
+
+    .about-text {
+        flex: 1 1 100%;
+        padding: 6px 10px 0;
     }
 
     .gallery.is-cols {
@@ -676,9 +681,9 @@ html.pv-open body {
     }
 
     /* phones get a vertical cover (app.js): full column width, unless the screen is too short
-       for photo + caption (turned sideways), then as wide as fits under the ~60px header */
+       for photo + caption (turned sideways), then as wide as fits under the ~80px header */
     .cover {
-        width: min(100%, calc((100svh - 130px) * var(--ar, 0.75)));
+        width: min(100%, calc((100svh - 125px) * var(--ar, 0.75)));
     }
 
     .cover-link {
@@ -686,7 +691,7 @@ html.pv-open body {
     }
 
     .cover-meta {
-        padding-top: 4px;
+        padding: 0 10px;
     }
 
     .cover-tags {
@@ -698,14 +703,12 @@ html.pv-open body {
         padding: 12px 0;
     }
 
-    /* name, email, site: evenly spaced, set apart from the photos by a hairline */
     .contact {
         order: 5;
         flex: 1 1 100%;
         gap: 0;
-        margin: 40px 16px 0;
-        padding: 12px 0 32px;
-        border-top: 1px solid var(--placeholder);
+        margin: 0;
+        padding: 14px 10px 24px;
     }
 
     .contact span,
